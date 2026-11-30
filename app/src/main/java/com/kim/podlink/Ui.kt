@@ -92,6 +92,8 @@ fun PodLinkScreen(
     lastLocation: SavedLocation?,
     leftBehindAlert: Boolean,
     onLeftBehindAlertChange: (Boolean) -> Unit,
+    swapSides: Boolean,
+    onSwapSidesChange: (Boolean) -> Unit,
     onOpenMap: (SavedLocation, Boolean) -> Unit,
     playing: FindSoundPlayer.Side?,
     permsGranted: Boolean,
@@ -177,7 +179,7 @@ fun PodLinkScreen(
 
         FindMyCard(state, now, connected, lastLocation, onOpenMap)
 
-        SettingsCard(keepRunning, onKeepRunningChange, batteryOptIgnored, onRequestBatteryOpt, leftBehindAlert, onLeftBehindAlertChange)
+        SettingsCard(keepRunning, onKeepRunningChange, batteryOptIgnored, onRequestBatteryOpt, leftBehindAlert, onLeftBehindAlertChange, swapSides, onSwapSidesChange)
 
         DiagCard(diag, batteryDiag, state, now)
 
@@ -401,6 +403,8 @@ private fun SettingsCard(
     onRequestBatteryOpt: () -> Unit,
     leftBehindAlert: Boolean,
     onLeftBehindAlertChange: (Boolean) -> Unit,
+    swapSides: Boolean,
+    onSwapSidesChange: (Boolean) -> Unit,
 ) {
     Card(Modifier.fillMaxWidth()) {
         Column {
@@ -412,6 +416,18 @@ private fun SettingsCard(
                 Switch(
                     checked = keepRunning,
                     onCheckedChange = onKeepRunningChange,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Green),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("왼쪽/오른쪽 바꾸기", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("배터리 왼쪽·오른쪽이 반대로 보이면 켜세요", color = TextSub, fontSize = 13.sp)
+                }
+                Switch(
+                    checked = swapSides,
+                    onCheckedChange = onSwapSidesChange,
                     colors = SwitchDefaults.colors(checkedTrackColor = Green),
                 )
             }

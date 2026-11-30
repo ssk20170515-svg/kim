@@ -79,7 +79,10 @@ class BleScanner(
             if (type == 0x07) {
                 val chunk = data.copyOfRange(i, minOf(data.size, i + 2 + len))
                 podChunk = chunk
-                found = ProximityParser.parse(chunk, result.rssi, now)
+                found = ProximityParser.parse(chunk, result.rssi, now)?.let {
+                    // 설정에서 '왼쪽/오른쪽 바꾸기'를 켰으면 반대로
+                    if (context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("swap_sides", false)) it.swapped() else it
+                }
                 break
             }
             i += 2 + len

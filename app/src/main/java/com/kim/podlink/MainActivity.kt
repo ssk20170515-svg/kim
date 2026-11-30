@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
     private var batteryOptIgnored by mutableStateOf(true)
     private var keepRunning by mutableStateOf(true)
     private var leftBehindAlert by mutableStateOf(false)
+    private var swapSides by mutableStateOf(false)
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
         player = FindSoundPlayer(applicationContext)
         keepRunning = prefs().getBoolean(KEY_KEEP_RUNNING, true)
         leftBehindAlert = prefs().getBoolean(KEY_LEFT_BEHIND, false)
+        swapSides = prefs().getBoolean(KEY_SWAP_SIDES, false)
         LocationStore.init(this)
 
         setContent {
@@ -75,6 +77,12 @@ class MainActivity : ComponentActivity() {
                     onLeftBehindAlertChange = { on ->
                         leftBehindAlert = on
                         prefs().edit().putBoolean(KEY_LEFT_BEHIND, on).apply()
+                    },
+                    swapSides = swapSides,
+                    onSwapSidesChange = { on ->
+                        swapSides = on
+                        prefs().edit().putBoolean(KEY_SWAP_SIDES, on).apply()
+                        PodRepository.swapCurrent()
                     },
                     onOpenMap = { loc, route -> openMap(loc, route) },
                     playing = playing,
@@ -168,6 +176,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val KEY_KEEP_RUNNING = "keep_running"
         private const val KEY_LEFT_BEHIND = "left_behind_alert"
+        private const val KEY_SWAP_SIDES = "swap_sides"
 
         fun requiredPermissions(): Array<String> = buildList {
             add(Manifest.permission.ACCESS_FINE_LOCATION)

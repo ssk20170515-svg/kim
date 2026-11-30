@@ -68,6 +68,13 @@ object PodRepository {
         recompute(status.timestampMs)
     }
 
+    /** 설정을 바꿨을 때 화면에 있는 값도 바로 뒤집기 */
+    @Synchronized
+    fun swapCurrent() {
+        recent.replaceAll { _, v -> v.swapped() }
+        _state.value = _state.value.copy(status = _state.value.status?.swapped())
+    }
+
     @Synchronized
     fun prune(now: Long) {
         recompute(now)
