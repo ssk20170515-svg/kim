@@ -178,6 +178,15 @@ fun PodLinkScreen(
         CaseCard(s?.case ?: state.lastCase, isLive = s?.case != null && !stale, charging = s?.caseCharging == true)
 
         LiveLabel(state, now, diag)
+        if (connected && !state.aapActive) {
+            val aap by AapClient.status.collectAsState()
+            Text(
+                "직접 연결: $aap",
+                color = TextSub, fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
 
         FindCard(
             connected = connected,

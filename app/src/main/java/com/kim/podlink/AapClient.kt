@@ -1,6 +1,7 @@
 package com.kim.podlink
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
@@ -43,6 +44,9 @@ object AapClient {
         thread = Thread({ autoLoop(app) }, "aap").also { it.start() }
     }
 
+    /** 지금 오디오로 연결된 에어팟 주소. 페어링 목록에 에어팟이 여러 개 있어도 이걸 먼저 쓴다 */
+    @Volatile var preferredAddress: String? = null
+
     /** 에어팟이 다시 연결됐을 때 기다리지 말고 바로 시도 */
     fun kick() {
         synchronized(wake) { wake.notifyAll() }
@@ -68,6 +72,7 @@ object AapClient {
                 _status.value = "페어링된 에어팟을 못 찾음"
             } else {
                 try {
+                    _status.value = "접속 시도: ${device.address.takeLast(5)}"
                     runOnce(context, device.address)
                 } catch (t: Throwable) {
                     val c = t.cause ?: t
@@ -89,8 +94,10 @@ object AapClient {
 
     @SuppressLint("MissingPermission")
     private fun findPods(context: Context): BluetoothDevice? = try {
-        context.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices
-            ?.firstOrNull { AudioConnection.isPodsName(it.name) }
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+        val preferred = preferredAddress?.takeIf { BluetoothAdapter.checkBluetoothAddress(it) }
+        if (preferred != null) adapter?.getRemoteDevice(preferred)
+        else adapter?.bondedDevices?.firstOrNull { AudioConnection.isPodsName(it.name) }
     } catch (_: SecurityException) {
         null
     }

@@ -66,6 +66,7 @@ class PodService : Service() {
             pods.forEach { connectedPods.add(it.id) }
             // 에어팟에 직접 접속해서 정확한 배터리 받기 (실험)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pods.first().address.takeIf { it.isNotBlank() }?.let { AapClient.preferredAddress = it }
                 AapClient.kick()
             }
             getSystemService(NotificationManager::class.java)?.cancel(ALERT_ID)
