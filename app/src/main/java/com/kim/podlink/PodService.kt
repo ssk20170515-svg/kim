@@ -123,6 +123,7 @@ class PodService : Service() {
                 PodRepository.prune(SystemClock.elapsedRealtime())
                 updateNotification()
                 recordSeen(force = false)
+                updateWidget()
                 delay(1_000)
             }
         }
@@ -154,6 +155,13 @@ class PodService : Service() {
     private fun restartScan() {
         val ok = scanner.start(fast)
         PodRepository.setScanning(ok, if (ok) null else if (!scanner.bluetoothOn) "블루투스가 꺼져 있어요" else PodRepository.state.value.error)
+    }
+
+    private fun updateWidget() {
+        val st = PodRepository.state.value
+        val s = st.status ?: return
+        if (SystemClock.elapsedRealtime() - s.timestampMs > 5_000) return
+        WidgetUpdater.save(this, s, s.case ?: st.lastCase)
     }
 
     /** 에어팟이 곁에 있을 때(신호가 잡히거나 연결돼 있을 때) 몇 분마다 위치 저장 */
