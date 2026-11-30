@@ -51,11 +51,15 @@ class BleScanner(
             }
         }
         return try {
-            // 두 번째 필터: 애플 신호 전부 (진단용 + 다른 형식으로 섞여 오는 경우 대비)
-            val anyApple = ScanFilter.Builder()
-                .setManufacturerData(ProximityParser.APPLE_COMPANY_ID, ByteArray(0), ByteArray(0))
+            // 두 번째 필터: '나의 찾기'(0x12) 신호 — 가까이 찾기용. 비콘·아이폰 등 나머지 애플 신호는 칩에서 걸러진다
+            val findMy = ScanFilter.Builder()
+                .setManufacturerData(
+                    ProximityParser.APPLE_COMPANY_ID,
+                    byteArrayOf(0x12),
+                    byteArrayOf(0xFF.toByte()),
+                )
                 .build()
-            scanner.startScan(listOf(filter, anyApple), settings, cb)
+            scanner.startScan(listOf(filter, findMy), settings, cb)
             callback = cb
             true
         } catch (e: SecurityException) {

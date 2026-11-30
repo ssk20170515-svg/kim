@@ -295,9 +295,9 @@ private fun LiveLabel(state: PodsState, now: Long, diag: Diag) {
     val (text, color) = when {
         !liveBattery && state.scanning && now - state.noBatterySignalAt < 8_000 ->
             "에어팟 신호는 잡혀요 · 케이스가 닫혀 있어서 배터리 숫자가 안 와요. 뚜껑을 열어 보세요" to Orange
-        s == null && state.scanning ->
-            "에어팟 신호 찾는 중… 케이스를 열어 휴대폰 가까이 두세요\n(받은 신호: 애플 ${diag.appleCount}개 · 에어팟 ${diag.podCount}개)" +
-                (if (diag.types.isNotEmpty()) "\n종류: ${diag.typesText()}" else "") to TextSub
+        s == null && state.scanning && diag.findMyRssi != null && now - diag.findMyAt < 5_000 ->
+            "에어팟이 근처에 있어요 · 배터리 신호를 기다리는 중\n케이스 뚜껑을 닫았다가 다시 열어 보세요" to Orange
+        s == null && state.scanning -> "에어팟 신호 찾는 중… 케이스를 열어 휴대폰 가까이 두세요" to TextSub
         s == null -> (state.error ?: "스캔이 꺼져 있어요") to TextSub
         else -> {
             val age = (now - s.timestampMs).coerceAtLeast(0) / 1000
