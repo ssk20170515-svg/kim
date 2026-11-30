@@ -2,7 +2,12 @@ package com.kim.podlink
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -27,6 +32,23 @@ class AudioConnection(private val context: Context) {
     private val _systemBattery = MutableStateFlow<Int?>(null)
     val systemBattery: StateFlow<Int?> = _systemBattery
 
+    /** 진단용: 시스템 배터리를 어떻게 읽었는지 */
+    private val _batteryDiag = MutableStateFlow("아직 안 읽음")
+    val batteryDiag: StateFlow<String> = _batteryDiag
+    private var broadcastLevel: Int? = null
+
+    // 휴대폰이 에어팟 배터리 값을 새로 받으면 이 방송이 온다 (숨은 API지만 수신은 가능)
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: Intent) {
+            val level = intent.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
+            if (level in 0..100) {
+                broadcastLevel = level
+                _systemBattery.value = level
+                _batteryDiag.value = "방송으로 받음: $level%"
+            }
+        }
+    }
+
     private val callback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refresh()
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = refresh()
@@ -41,6 +63,14 @@ class AudioConnection(private val context: Context) {
 
     fun start() {
         audioManager.registerAudioDeviceCallback(callback, handler)
+        try {
+            ContextCompat.registerReceiver(
+                context, batteryReceiver,
+                IntentFilter("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        } catch (_: Exception) {
+        }
         refresh()
         handler.post(poll)
     }
@@ -48,6 +78,10 @@ class AudioConnection(private val context: Context) {
     fun stop() {
         audioManager.unregisterAudioDeviceCallback(callback)
         handler.removeCallbacks(poll)
+        try {
+            context.unregisterReceiver(batteryReceiver)
+        } catch (_: Exception) {
+        }
     }
 
     private fun refresh() {
@@ -66,13 +100,17 @@ class AudioConnection(private val context: Context) {
             _systemBattery.value = null
             return
         }
-        _systemBattery.value = try {
+        val level = try {
             val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
-            val bt = adapter?.getRemoteDevice(dev.address)
-            val level = bt?.javaClass?.getMethod("getBatteryLevel")?.invoke(bt) as? Int
-            level?.takeIf { it in 0..100 }
-        } catch (_: Throwable) {
+            val bt: BluetoothDevice? = adapter?.getRemoteDevice(dev.address)
+            val v = BluetoothDevice::class.java.getMethod("getBatteryLevel").invoke(bt) as? Int
+            _batteryDiag.value = "getBatteryLevel = $v"
+            v?.takeIf { it in 0..100 }
+        } catch (t: Throwable) {
+            val cause = (t.cause ?: t)
+            _batteryDiag.value = "getBatteryLevel 실패: ${cause.javaClass.simpleName} ${cause.message ?: ""}".take(120)
             null
         }
+        _systemBattery.value = level ?: broadcastLevel
     }
 }

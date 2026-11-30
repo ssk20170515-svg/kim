@@ -51,7 +51,11 @@ class BleScanner(
             }
         }
         return try {
-            scanner.startScan(listOf(filter), settings, cb)
+            // 두 번째 필터: 애플 신호 전부 (진단용 + 다른 형식으로 섞여 오는 경우 대비)
+            val anyApple = ScanFilter.Builder()
+                .setManufacturerData(ProximityParser.APPLE_COMPANY_ID, ByteArray(0), ByteArray(0))
+                .build()
+            scanner.startScan(listOf(filter, anyApple), settings, cb)
             callback = cb
             true
         } catch (e: SecurityException) {
@@ -64,8 +68,24 @@ class BleScanner(
 
     private fun handle(result: ScanResult) {
         val data = result.scanRecord?.getManufacturerSpecificData(ProximityParser.APPLE_COMPANY_ID) ?: return
-        val status = ProximityParser.parse(data, result.rssi, SystemClock.elapsedRealtime()) ?: return
-        onStatus(result.device.address, status)
+        val now = SystemClock.elapsedRealtime()
+        // 애플 신호는 [타입, 길이, 내용] 덩어리가 여러 개 붙어 올 수 있어서 0x07 덩어리를 찾는다
+        var i = 0
+        var found: PodStatus? = null
+        var podChunk: ByteArray? = null
+        while (i + 1 < data.size) {
+            val type = data[i].toInt() and 0xFF
+            val len = data[i + 1].toInt() and 0xFF
+            if (type == 0x07) {
+                val chunk = data.copyOfRange(i, minOf(data.size, i + 2 + len))
+                podChunk = chunk
+                found = ProximityParser.parse(chunk, result.rssi, now)
+                break
+            }
+            i += 2 + len
+        }
+        PodRepository.onDiag(data, podChunk, result.rssi, now)
+        found?.let { onStatus(result.device.address, it) }
     }
 
     @SuppressLint("MissingPermission")

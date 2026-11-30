@@ -17,7 +17,32 @@ data class PodsState(
  * 스캔 결과를 모아 "내 에어팟" 하나를 고른다.
  * 에어팟은 MAC 주소를 주기적으로 바꾸므로 주소로 구분할 수 없다 → 최근 몇 초 안의 신호 중 가장 센 것을 쓴다.
  */
+data class Diag(
+    val appleCount: Int = 0,
+    val podCount: Int = 0,
+    val lastAppleHex: String? = null,
+    val lastPodHex: String? = null,
+    val lastPodRssi: Int? = null,
+    val lastAppleAt: Long = 0,
+    val lastPodAt: Long = 0,
+)
+
 object PodRepository {
+    private val _diag = MutableStateFlow(Diag())
+    val diag: StateFlow<Diag> = _diag.asStateFlow()
+
+    @Synchronized
+    fun onDiag(all: ByteArray, pod: ByteArray?, rssi: Int, now: Long) {
+        val d = _diag.value
+        _diag.value = if (pod != null) d.copy(
+            appleCount = d.appleCount + 1, podCount = d.podCount + 1,
+            lastAppleHex = all.hex(), lastPodHex = pod.hex(), lastPodRssi = rssi,
+            lastAppleAt = now, lastPodAt = now,
+        ) else d.copy(appleCount = d.appleCount + 1, lastAppleHex = all.hex(), lastAppleAt = now)
+    }
+
+    private fun ByteArray.hex() = joinToString(" ") { "%02X".format(it) }
+
     /** 이보다 약한 신호는 무시. 귀에 끼고 폰이 주머니에 있으면 -80 ~ -88 정도라 너무 높게 잡으면 안 된다 */
     const val MIN_RSSI = -92
     private const val STALE_MS = 8_000L

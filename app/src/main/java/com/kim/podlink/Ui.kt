@@ -87,6 +87,8 @@ fun PodLinkScreen(
     connectedName: String?,
     connected: Boolean,
     systemBattery: Int?,
+    diag: Diag,
+    batteryDiag: String,
     playing: FindSoundPlayer.Side?,
     permsGranted: Boolean,
     locationOn: Boolean,
@@ -170,6 +172,8 @@ fun PodLinkScreen(
         )
 
         SettingsCard(keepRunning, onKeepRunningChange, batteryOptIgnored, onRequestBatteryOpt)
+
+        DiagCard(diag, batteryDiag, state, now)
 
         Text(
             "팁: 케이스를 열고 휴대폰 가까이 두면 배터리가 바로 떠요. 귀에 끼고 있을 때도 몇 초마다 갱신돼요. " +
@@ -435,6 +439,37 @@ private fun NoticeCard(
                 secondary?.let { (label, action) ->
                     OutlinedButton(onClick = action, border = BorderStroke(1.dp, TextSub)) { Text(label, color = TextMain) }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagCard(diag: Diag, batteryDiag: String, state: PodsState, now: Long) {
+    var open by remember { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth()) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("진단 정보", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { open = !open }) { Text(if (open) "접기" else "펼치기") }
+            }
+            if (open) {
+                fun ago(t: Long) = if (t == 0L) "없음" else "${(now - t) / 1000}초 전"
+                val lines = listOf(
+                    "스캔: ${if (state.scanning) "켜짐" else "꺼짐"}${state.error?.let { " ($it)" } ?: ""}",
+                    "애플 신호 수신: ${diag.appleCount}개 (마지막 ${ago(diag.lastAppleAt)})",
+                    "에어팟 배터리 신호: ${diag.podCount}개 (마지막 ${ago(diag.lastPodAt)}, ${diag.lastPodRssi ?: "-"} dBm)",
+                    "마지막 배터리 신호: ${diag.lastPodHex ?: "-"}",
+                    "마지막 애플 신호: ${diag.lastAppleHex ?: "-"}",
+                    "휴대폰 배터리 값: $batteryDiag",
+                )
+                Text(
+                    lines.joinToString("\n"),
+                    color = TextSub, fontSize = 12.sp, lineHeight = 17.sp,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("문제가 있으면 이 화면을 캡처해서 보내주세요.", color = TextSub, fontSize = 12.sp)
             }
         }
     }

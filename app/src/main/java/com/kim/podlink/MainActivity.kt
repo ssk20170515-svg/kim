@@ -55,6 +55,8 @@ class MainActivity : ComponentActivity() {
             val device by audio.device.collectAsStateWithLifecycle()
             val playing by player.playing.collectAsStateWithLifecycle()
             val systemBattery by audio.systemBattery.collectAsStateWithLifecycle()
+            val diag by PodRepository.diag.collectAsStateWithLifecycle()
+            val batteryDiag by audio.batteryDiag.collectAsStateWithLifecycle()
 
             PodLinkTheme {
                 PodLinkScreen(
@@ -62,6 +64,8 @@ class MainActivity : ComponentActivity() {
                     connectedName = device?.productName?.toString(),
                     connected = device != null,
                     systemBattery = systemBattery,
+                    diag = diag,
+                    batteryDiag = batteryDiag,
                     playing = playing,
                     permsGranted = permsGranted,
                     locationOn = locationOn,
