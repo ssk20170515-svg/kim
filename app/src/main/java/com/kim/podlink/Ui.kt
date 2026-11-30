@@ -185,7 +185,7 @@ fun PodLinkScreen(
             onStop = onStopSound,
         )
 
-        FindMyCard(state, now, connected, lastLocation, onOpenMap)
+        FindMyCard(state, now, connected, lastLocation, onOpenMap, diag)
 
         SettingsCard(keepRunning, onKeepRunningChange, batteryOptIgnored, onRequestBatteryOpt, leftBehindAlert, onLeftBehindAlertChange, swapSides, onSwapSidesChange)
 
@@ -576,6 +576,7 @@ private fun FindMyCard(
     connected: Boolean,
     last: SavedLocation?,
     onOpenMap: (SavedLocation, Boolean) -> Unit,
+    diag: Diag,
 ) {
     Card(Modifier.fillMaxWidth()) {
         Column {
@@ -634,7 +635,9 @@ private fun FindMyCard(
             Spacer(Modifier.height(4.dp))
             val s = state.status
             val fresh = s != null && now - s.timestampMs < 6_000
-            val rssi = if (fresh) s!!.rssi else null
+            // 배터리 신호가 없으면 '나의 찾기' 신호로 대신 (케이스가 닫혀 있어도 나옴)
+            val fmFresh = diag.findMyRssi != null && now - diag.findMyAt < 5_000
+            val rssi = if (fresh) s!!.rssi else if (fmFresh) diag.findMyRssi else null
             val (label, color) = when {
                 rssi == null -> "신호 없음" to TextSub
                 rssi >= -55 -> "바로 옆이에요!" to Green
@@ -669,6 +672,10 @@ private fun FindMyCard(
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(label, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (!fresh && fmFresh) {
+                Spacer(Modifier.height(6.dp))
+                Text("'나의 찾기' 신호로 찾는 중 (${diag.findMyRssi} dBm) · 주변에 다른 에어팟·에어태그가 있으면 섞일 수 있어요", color = TextSub, fontSize = 12.sp, lineHeight = 17.sp)
             }
             if (connected) {
                 Spacer(Modifier.height(10.dp))

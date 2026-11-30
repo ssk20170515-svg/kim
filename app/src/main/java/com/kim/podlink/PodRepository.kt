@@ -29,6 +29,9 @@ data class Diag(
     val lastPodAt: Long = 0,
     /** 애플 신호 종류별 개수와 가장 센 신호 세기. 키 예: "12", "07/19" */
     val types: Map<String, Pair<Int, Int>> = emptyMap(),
+    /** 가장 가까운 '나의 찾기'(0x12) 신호 세기와 시각 — 케이스가 닫혀 있어도 에어팟이 보내는 신호 */
+    val findMyRssi: Int? = null,
+    val findMyAt: Long = 0,
 ) {
     /** 화면 표시용: "12×40(-45) 10×6(-80)" */
     fun typesText(): String = types.entries
@@ -51,10 +54,16 @@ object PodRepository {
             val len = all[i + 1].toInt() and 0xFF
             val key = if (type == 0x07) "07/%02X".format(len) else "%02X".format(type)
             val (cnt, best) = types[key] ?: (0 to -127)
-            types[key] = (cnt + 1) to maxOf(best, rssi)
+            // 127 은 '세기 모름' 값이라 제외
+            types[key] = (cnt + 1) to (if (rssi in -126..20) maxOf(best, rssi) else best)
             i += 2 + len
         }
-        _diag.value = _diag.value.copy(types = types)
+        var d0 = _diag.value.copy(types = types)
+        if (all.isNotEmpty() && (all[0].toInt() and 0xFF) == 0x12 && rssi in -126..20) {
+            // 2초 안에서는 가장 센 값을 유지 (주변 다른 사람 신호에 덜 흔들리게)
+            if (now - d0.findMyAt > 2_000 || rssi >= (d0.findMyRssi ?: -127)) d0 = d0.copy(findMyRssi = rssi, findMyAt = now)
+        }
+        _diag.value = d0
         run {
             val hex = "${all.hex()}  ($rssi)"
             // 같은 내용이 연달아 오면 한 번만 기록
