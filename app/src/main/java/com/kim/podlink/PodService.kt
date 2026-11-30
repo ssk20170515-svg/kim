@@ -22,7 +22,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -78,7 +77,7 @@ class PodService : Service() {
         )
         // 화면이 보일 때는 빠르게, 아니면 배터리 아끼게 스캔
         scope.launch {
-            PodRepository.uiVisible.distinctUntilChanged().collect { visible ->
+            PodRepository.uiVisible.collect { visible ->
                 fast = visible
                 restartScan()
             }
