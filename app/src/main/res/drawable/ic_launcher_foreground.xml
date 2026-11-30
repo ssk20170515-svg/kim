@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- 왼쪽 유닛 -->
+    <path android:fillColor="#F2F4F7"
+        android:pathData="M30,40a10,10 0,1 0,20 0a10,10 0,1 0,-20 0zM42,44h6v26a3,3 0,0 1,-6 0z"/>
+    <!-- 오른쪽 유닛 -->
+    <path android:fillColor="#F2F4F7"
+        android:pathData="M58,40a10,10 0,1 0,20 0a10,10 0,1 0,-20 0zM60,44h6v26a3,3 0,0 1,-6 0z"/>
+    <!-- 배터리 점 -->
+    <path android:fillColor="#34C759"
+        android:pathData="M49,78a5,5 0,1 0,10 0a5,5 0,1 0,-10 0z"/>
+</vector>

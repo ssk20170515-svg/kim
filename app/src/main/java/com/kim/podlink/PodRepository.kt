@@ -1,0 +1,60 @@
+package com.kim.podlink
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class PodsState(
+    /** 지금 가장 가까운(신호가 센) 에어팟 */
+    val status: PodStatus? = null,
+    /** 케이스 값이 잠깐 안 들어올 때(유닛을 둘 다 뺐을 때) 보여줄 마지막 케이스 배터리 */
+    val lastCase: Int? = null,
+    val scanning: Boolean = false,
+    val error: String? = null,
+)
+
+/**
+ * 스캔 결과를 모아 "내 에어팟" 하나를 고른다.
+ * 에어팟은 MAC 주소를 주기적으로 바꾸므로 주소로 구분할 수 없다 → 최근 몇 초 안의 신호 중 가장 센 것을 쓴다.
+ */
+object PodRepository {
+    /** 이보다 약한 신호는 옆 사람 에어팟일 확률이 높아 무시 */
+    const val MIN_RSSI = -75
+    private const val STALE_MS = 8_000L
+
+    private val recent = HashMap<String, PodStatus>()
+    private val _state = MutableStateFlow(PodsState())
+    val state: StateFlow<PodsState> = _state.asStateFlow()
+
+    /** 화면이 보이는 중이면 빠른 스캔, 아니면 저전력 스캔 */
+    val uiVisible = MutableStateFlow(false)
+
+    @Synchronized
+    fun onAdvert(address: String, status: PodStatus) {
+        if (status.rssi < MIN_RSSI) return
+        recent[address] = status
+        recompute(status.timestampMs)
+    }
+
+    @Synchronized
+    fun prune(now: Long) {
+        recompute(now)
+    }
+
+    @Synchronized
+    fun setScanning(scanning: Boolean, error: String? = null) {
+        _state.value = _state.value.copy(scanning = scanning, error = error)
+    }
+
+    private fun recompute(now: Long) {
+        recent.entries.removeAll { now - it.value.timestampMs > STALE_MS }
+        val best = recent.values.maxByOrNull { it.rssi }
+        val prev = _state.value
+        // 신호가 끊겨도 마지막 값은 화면에 남겨둔다 (UI가 "마지막 수신 n초 전"으로 표시)
+        val status = best ?: prev.status
+        _state.value = prev.copy(
+            status = status,
+            lastCase = best?.case ?: prev.lastCase,
+        )
+    }
+}

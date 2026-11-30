@@ -1,0 +1,140 @@
+package com.kim.podlink
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.location.LocationManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+class MainActivity : ComponentActivity() {
+
+    private lateinit var audio: AudioConnection
+    private lateinit var player: FindSoundPlayer
+
+    private var permsGranted by mutableStateOf(false)
+    private var locationOn by mutableStateOf(true)
+    private var batteryOptIgnored by mutableStateOf(true)
+    private var keepRunning by mutableStateOf(true)
+
+    private val permissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            refreshChecks()
+            if (permsGranted) PodService.start(this)
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
+        super.onCreate(savedInstanceState)
+        audio = AudioConnection(this)
+        player = FindSoundPlayer(applicationContext)
+        keepRunning = prefs().getBoolean(KEY_KEEP_RUNNING, true)
+
+        setContent {
+            val state by PodRepository.state.collectAsStateWithLifecycle()
+            val device by audio.device.collectAsStateWithLifecycle()
+            val playing by player.playing.collectAsStateWithLifecycle()
+
+            PodLinkTheme {
+                PodLinkScreen(
+                    state = state,
+                    connectedName = device?.productName?.toString(),
+                    connected = device != null,
+                    playing = playing,
+                    permsGranted = permsGranted,
+                    locationOn = locationOn,
+                    batteryOptIgnored = batteryOptIgnored,
+                    keepRunning = keepRunning,
+                    onRequestPermissions = { permissionLauncher.launch(requiredPermissions()) },
+                    onOpenAppSettings = {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    },
+                    onOpenBluetoothSettings = { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+                    onOpenLocationSettings = { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
+                    onRequestBatteryOpt = ::requestIgnoreBatteryOptimizations,
+                    onKeepRunningChange = { on ->
+                        keepRunning = on
+                        prefs().edit().putBoolean(KEY_KEEP_RUNNING, on).apply()
+                    },
+                    onPlay = { side -> player.play(side, audio.device.value) },
+                    onStopSound = { player.stop() },
+                )
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        PodRepository.uiVisible.value = true
+        audio.start()
+        refreshChecks()
+        if (permsGranted) PodService.start(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshChecks()
+    }
+
+    override fun onStop() {
+        PodRepository.uiVisible.value = false
+        audio.stop()
+        if (!keepRunning) PodService.stop(this)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) player.stop()
+        super.onDestroy()
+    }
+
+    private fun refreshChecks() {
+        permsGranted = requiredPermissions().filter { it != Manifest.permission.POST_NOTIFICATIONS }.all {
+            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+        }
+        locationOn = getSystemService(LocationManager::class.java)?.let { LocationManagerCompat.isLocationEnabled(it) } ?: true
+        batteryOptIgnored = getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) ?: true
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun requestIgnoreBatteryOptimizations() {
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
+    }
+
+    private fun prefs() = getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    companion object {
+        private const val KEY_KEEP_RUNNING = "keep_running"
+
+        fun requiredPermissions(): Array<String> = buildList {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(Manifest.permission.BLUETOOTH_SCAN)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+        }.toTypedArray()
+    }
+}
