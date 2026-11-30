@@ -21,8 +21,8 @@ object ProximityParser {
 
         val modelId = (data.u(3) shl 8) or data.u(4)
         val status = data.u(5)
-        // 0x20 비트가 켜져 있으면 니블 순서가 뒤집혀 있다. (실제 갤럭시+에어팟 4 에서 확인한 방향)
-        val flip = (status and 0x20) != 0
+        // 0x20 비트가 꺼져 있으면 니블 순서가 뒤집혀 있다.
+        val flip = (status and 0x20) == 0
 
         val pods = data.u(6)
         val hi = pods ushr 4
