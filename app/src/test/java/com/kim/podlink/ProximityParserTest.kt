@@ -53,6 +53,21 @@ class ProximityParserTest {
     }
 
     @Test
+    fun rejectsOtherLengths() {
+        // 같은 0x07 타입이어도 길이가 0x19 가 아니면 배터리 형식이 아니다
+        assertNull(ProximityParser.parse(bytes(0x07, 0x11, 0x06, 0x13, 0x20, 0x2B, 0x0F, 0x9F, 0x00), -50, 0))
+    }
+
+    @Test
+    fun chargingPodIsNotInEar() {
+        // 상태 0x2B: 0x20(순서) + 0x08,0x02(착용 비트) / 충전 플래그 둘 다
+        val s = ProximityParser.parse(bytes(0x07, 0x19, 0x01, 0x1B, 0x20, 0x2B, 0x88, 0x38, 0x00), -50, 0)!!
+        assertFalse(s.leftInEar)
+        assertFalse(s.rightInEar)
+        assertEquals("AirPods 4 (ANC)", s.model)
+    }
+
+    @Test
     fun rejectsOtherAppleMessages() {
         assertNull(ProximityParser.parse(bytes(0x10, 0x05, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00), -50, 0))
         assertNull(ProximityParser.parse(byteArrayOf(0x07, 0x19), -50, 0))

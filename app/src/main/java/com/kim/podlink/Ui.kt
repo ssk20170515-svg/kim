@@ -509,7 +509,23 @@ private fun DiagCard(diag: Diag, batteryDiag: String, state: PodsState, now: Lon
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 )
                 Spacer(Modifier.height(6.dp))
-                Text("문제가 있으면 이 화면을 캡처해서 보내주세요.", color = TextSub, fontSize = 12.sp)
+                Text("문제가 있으면 아래 버튼으로 기록을 복사해서 채팅에 붙여 보내주세요.", color = TextSub, fontSize = 12.sp)
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                var copied by remember { mutableStateOf(false) }
+                OutlinedButton(
+                    onClick = {
+                        val text = buildString {
+                            appendLine("[팟링크 진단]")
+                            lines.forEach { appendLine(it) }
+                            appendLine("현재 표시: ${state.status?.let { "L=${it.left} R=${it.right} C=${it.case} Lch=${it.leftCharging} Rch=${it.rightCharging} Lear=${it.leftInEar} Rear=${it.rightInEar} model=${"%04X".format(it.modelId)}" } ?: "-"}")
+                            appendLine("최근 신호:")
+                            append(PodRepository.rawLog(now))
+                        }
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
+                        copied = true
+                    },
+                    border = BorderStroke(1.dp, TextSub),
+                ) { Text(if (copied) "복사됨 ✓" else "📋 진단 기록 복사", color = TextMain) }
             }
         }
     }

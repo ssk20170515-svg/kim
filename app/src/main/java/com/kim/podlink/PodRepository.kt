@@ -35,6 +35,14 @@ object PodRepository {
 
     @Synchronized
     fun onDiag(all: ByteArray, pod: ByteArray?, rssi: Int, now: Long) {
+        if (pod != null) {
+            val hex = pod.hex()
+            // 같은 내용이 연달아 오면 한 번만 기록
+            if (log.lastOrNull()?.second != hex) {
+                log.addLast(now to hex)
+                while (log.size > 40) log.removeFirst()
+            }
+        }
         val d = _diag.value
         _diag.value = if (pod != null) d.copy(
             appleCount = d.appleCount + 1, podCount = d.podCount + 1,
@@ -42,6 +50,12 @@ object PodRepository {
             lastAppleAt = now, lastPodAt = now,
         ) else d.copy(appleCount = d.appleCount + 1, lastAppleHex = all.hex(), lastAppleAt = now)
     }
+
+    private val log = ArrayDeque<Pair<Long, String>>()
+
+    /** 진단용: 최근 받은 에어팟 신호 원본 (복사해서 보내기용) */
+    @Synchronized
+    fun rawLog(now: Long): String = log.joinToString("\n") { (t, hex) -> "-${(now - t) / 1000}s  $hex" }
 
     private fun ByteArray.hex() = joinToString(" ") { "%02X".format(it) }
 

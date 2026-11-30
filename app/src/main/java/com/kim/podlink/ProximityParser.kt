@@ -14,10 +14,14 @@ package com.kim.podlink
 object ProximityParser {
     const val APPLE_COMPANY_ID = 0x004C
     private const val TYPE_PROXIMITY_PAIRING = 0x07
+    private const val PROXIMITY_LENGTH = 0x19
 
     fun parse(data: ByteArray, rssi: Int, timestampMs: Long): PodStatus? {
         if (data.size < 9) return null
         if (data.u(0) != TYPE_PROXIMITY_PAIRING) return null
+        // 배터리 형식은 길이 0x19(25바이트) 메시지에만 해당한다.
+        // 에어팟은 다른 길이의 0x07 메시지도 보내는데, 형식이 달라서 읽으면 엉뚱한 값(0%, 착용 중 등)이 나온다.
+        if (data.u(1) != PROXIMITY_LENGTH) return null
 
         val modelId = (data.u(3) shl 8) or data.u(4)
         val status = data.u(5)
@@ -36,17 +40,21 @@ object ProximityParser {
 
         val inEar = status and 0x0F
 
+        val leftCharging = chargeFlags and (if (flip) 0x02 else 0x01) != 0
+        val rightCharging = chargeFlags and (if (flip) 0x01 else 0x02) != 0
+
         return PodStatus(
             modelId = modelId,
             model = modelName(modelId),
             left = battery(leftRaw),
             right = battery(rightRaw),
             case = battery(caseRaw),
-            leftCharging = chargeFlags and (if (flip) 0x02 else 0x01) != 0,
-            rightCharging = chargeFlags and (if (flip) 0x01 else 0x02) != 0,
+            leftCharging = leftCharging,
+            rightCharging = rightCharging,
             caseCharging = chargeFlags and 0x04 != 0,
-            leftInEar = inEar and (if (flip) 0x08 else 0x02) != 0,
-            rightInEar = inEar and (if (flip) 0x02 else 0x08) != 0,
+            // 케이스에서 충전 중인 유닛은 귀에 있을 수 없다
+            leftInEar = !leftCharging && inEar and (if (flip) 0x08 else 0x02) != 0,
+            rightInEar = !rightCharging && inEar and (if (flip) 0x02 else 0x08) != 0,
             rssi = rssi,
             timestampMs = timestampMs,
         )
