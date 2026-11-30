@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
                         leftBehindAlert = on
                         prefs().edit().putBoolean(KEY_LEFT_BEHIND, on).apply()
                     },
-                    onOpenMap = ::openMap,
+                    onOpenMap = { loc, route -> openMap(loc, route) },
                     playing = playing,
                     permsGranted = permsGranted,
                     locationOn = locationOn,
@@ -142,13 +142,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openMap(loc: SavedLocation) {
-        val label = Uri.encode("에어팟 (${loc.reason})")
-        val uri = Uri.parse("geo:${loc.lat},${loc.lon}?q=${loc.lat},${loc.lon}($label)")
+    /** 네이버 지도로 열기. route = true 면 도보 길찾기 */
+    private fun openMap(loc: SavedLocation, route: Boolean) {
+        val name = Uri.encode("에어팟 (${loc.reason})")
+        val app = Uri.encode(packageName)
+        val scheme = if (route) {
+            "nmap://route/walk?dlat=${loc.lat}&dlng=${loc.lon}&dname=$name&appname=$app"
+        } else {
+            "nmap://place?lat=${loc.lat}&lng=${loc.lon}&name=$name&appname=$app"
+        }
         try {
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "지도 앱 선택"))
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(scheme)).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: Exception) {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://maps.google.com/?q=${loc.lat},${loc.lon}")))
+            // 네이버 지도 앱이 없으면 플레이스토어 설치 화면으로
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.nhn.android.nmap")))
+            } catch (_: Exception) {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://map.naver.com/p?c=${loc.lon},${loc.lat},17,0,0,0,dh")))
+            }
         }
     }
 

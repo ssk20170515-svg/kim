@@ -92,7 +92,7 @@ fun PodLinkScreen(
     lastLocation: SavedLocation?,
     leftBehindAlert: Boolean,
     onLeftBehindAlertChange: (Boolean) -> Unit,
-    onOpenMap: (SavedLocation) -> Unit,
+    onOpenMap: (SavedLocation, Boolean) -> Unit,
     playing: FindSoundPlayer.Side?,
     permsGranted: Boolean,
     locationOn: Boolean,
@@ -512,7 +512,7 @@ private fun FindMyCard(
     now: Long,
     connected: Boolean,
     last: SavedLocation?,
-    onOpenMap: (SavedLocation) -> Unit,
+    onOpenMap: (SavedLocation, Boolean) -> Unit,
 ) {
     Card(Modifier.fillMaxWidth()) {
         Column {
@@ -545,12 +545,23 @@ private fun FindMyCard(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = { onOpenMap(last) },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Green),
-                ) {
-                    Text("🗺️ 지도에서 보기", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // 네이버 초록색
+                    val naver = Color(0xFF03C75A)
+                    Button(
+                        onClick = { onOpenMap(last, false) },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = naver),
+                    ) {
+                        Text("네이버 지도", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                    OutlinedButton(
+                        onClick = { onOpenMap(last, true) },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        border = BorderStroke(1.5.dp, naver),
+                    ) {
+                        Text("🚶 길찾기", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextMain)
+                    }
                 }
             }
 
