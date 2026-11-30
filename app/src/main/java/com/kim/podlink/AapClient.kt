@@ -1,0 +1,184 @@
+package com.kim.podlink
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
+import android.content.Context
+import android.os.Build
+import android.os.ParcelUuid
+import android.os.SystemClock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.lsposed.hiddenapibypass.HiddenApiBypass
+
+/**
+ * 연결된 에어팟에 직접 접속해서(애플 AAP 프로토콜, L2CAP PSM 0x1001) 정확한 배터리를 받는다.
+ * 아이폰이 쓰는 방식이라 왼쪽/오른쪽/케이스 배터리가 1% 단위로 온다.
+ * 안드로이드는 이 채널을 공식적으로 열어주지 않아 숨은 API를 쓰며, 기종에 따라 막혀 있을 수 있다(실험 기능).
+ */
+object AapClient {
+    private const val PSM = 0x1001
+    private const val TYPE_L2CAP = 3
+
+    private val HANDSHAKE = hex("00 00 04 00 01 00 02 00 00 00 00 00 00 00 00 00")
+    private val SET_FEATURES = hex("04 00 04 00 4d 00 ff 00 00 00 00 00 00 00")
+    private val REQUEST_NOTIFICATIONS = hex("04 00 04 00 0f 00 ff ff ff ff")
+
+    private val _status = MutableStateFlow("아직 시도 안 함")
+    /** 진단용 상태 문구 */
+    val status: StateFlow<String> = _status
+
+    @Volatile private var running = false
+    @Volatile private var socket: BluetoothSocket? = null
+    private var thread: Thread? = null
+    private var currentAddress: String? = null
+
+    @Synchronized
+    fun start(context: Context, address: String) {
+        if (running && address == currentAddress) return
+        stop()
+        running = true
+        currentAddress = address
+        val app = context.applicationContext
+        thread = Thread({ loop(app, address) }, "aap").also { it.start() }
+    }
+
+    @Synchronized
+    fun stop() {
+        running = false
+        currentAddress = null
+        try {
+            socket?.close()
+        } catch (_: Exception) {
+        }
+        socket = null
+        thread = null
+        PodRepository.onAapDisconnected()
+    }
+
+    private fun loop(context: Context, address: String) {
+        var attempt = 0
+        while (running && attempt < 3) {
+            attempt++
+            try {
+                runOnce(context, address)
+            } catch (t: Throwable) {
+                val c = t.cause ?: t
+                _status.value = "실패: ${c.javaClass.simpleName} ${c.message ?: ""}".take(140)
+            }
+            PodRepository.onAapDisconnected()
+            if (running) SystemClock.sleep(3_000L * attempt)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun runOnce(context: Context, address: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                HiddenApiBypass.addHiddenApiExemptions("Landroid/bluetooth/")
+            } catch (_: Throwable) {
+            }
+        }
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+            ?: throw IllegalStateException("블루투스 없음")
+        val device = adapter.getRemoteDevice(address)
+        _status.value = "접속 중…"
+        val s = createSocket(device)
+        socket = s
+        s.connect()
+        _status.value = "접속됨 · 배터리 기다리는 중"
+        val out = s.outputStream
+        out.write(HANDSHAKE)
+        SystemClock.sleep(150)
+        out.write(SET_FEATURES)
+        SystemClock.sleep(150)
+        out.write(REQUEST_NOTIFICATIONS)
+        out.flush()
+
+        val input = s.inputStream
+        val buf = ByteArray(2048)
+        while (running) {
+            val n = input.read(buf)
+            if (n < 0) break
+            handle(buf.copyOf(n))
+        }
+        _status.value = "연결 끊김"
+    }
+
+    private fun handle(p: ByteArray) {
+        // 배터리: 04 00 04 00 04 00 [개수] ([종류] 01 [잔량] [상태] 01)...
+        if (p.size >= 7 && p.u(0) == 0x04 && p.u(1) == 0x00 && p.u(2) == 0x04 && p.u(3) == 0x00 && p.u(4) == 0x04 && p.u(5) == 0x00) {
+            val count = p.u(6)
+            var left: Int? = null
+            var right: Int? = null
+            var case: Int? = null
+            var lc = false
+            var rc = false
+            var cc = false
+            for (k in 0 until count) {
+                val i = 7 + k * 5
+                if (i + 3 >= p.size) break
+                val type = p.u(i)
+                val level = p.u(i + 2)
+                val st = p.u(i + 3)
+                val value = if (st == 0x04 || level > 100) null else level
+                val charging = st == 0x01
+                when (type) {
+                    0x04 -> { left = value; lc = charging }
+                    0x02 -> { right = value; rc = charging }
+                    0x08 -> { case = value; cc = charging }
+                }
+            }
+            _status.value = "접속됨 · 배터리 받음 (L=$left R=$right C=$case)"
+            PodRepository.onAapBattery(left, right, case, lc, rc, cc)
+        }
+    }
+
+    /** 숨은 API로 BR/EDR L2CAP 소켓을 만든다. 안드로이드 버전마다 방법이 달라 여러 개를 시도 */
+    private fun createSocket(device: BluetoothDevice): BluetoothSocket {
+        val errors = mutableListOf<String>()
+        for (name in listOf("createInsecureL2capSocket", "createL2capSocket")) {
+            try {
+                val m = BluetoothDevice::class.java.getDeclaredMethod(name, Int::class.javaPrimitiveType)
+                m.isAccessible = true
+                return m.invoke(device, PSM) as BluetoothSocket
+            } catch (t: Throwable) {
+                errors += "$name:${(t.cause ?: t).javaClass.simpleName}"
+            }
+        }
+        for (c in BluetoothSocket::class.java.declaredConstructors) {
+            val types = c.parameterTypes
+            if (BluetoothDevice::class.java !in types) continue
+            try {
+                val intCount = types.count { it == Int::class.javaPrimitiveType }
+                var intIndex = 0
+                val args = types.map { t ->
+                    when (t) {
+                        Int::class.javaPrimitiveType -> {
+                            intIndex++
+                            when {
+                                intIndex == 1 -> TYPE_L2CAP           // type
+                                intIndex == intCount -> PSM           // port 는 마지막 int
+                                else -> -1                             // fd
+                            }
+                        }
+                        Boolean::class.javaPrimitiveType -> false
+                        BluetoothDevice::class.java -> device
+                        ParcelUuid::class.java -> null
+                        else -> null
+                    }
+                }.toTypedArray()
+                c.isAccessible = true
+                return c.newInstance(*args) as BluetoothSocket
+            } catch (t: Throwable) {
+                errors += "ctor${types.size}:${(t.cause ?: t).javaClass.simpleName}"
+            }
+        }
+        throw IllegalStateException("소켓 생성 실패 ${errors.joinToString(",")}")
+    }
+
+    private fun ByteArray.u(i: Int) = this[i].toInt() and 0xFF
+
+    private fun hex(s: String) = s.split(" ").map { it.toInt(16).toByte() }.toByteArray()
+}

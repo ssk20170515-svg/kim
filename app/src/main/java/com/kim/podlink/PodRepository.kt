@@ -11,6 +11,8 @@ data class PodsState(
     val lastCase: Int? = null,
     val scanning: Boolean = false,
     val error: String? = null,
+    /** 에어팟에 직접 접속(AAP)해서 받은 정확한 배터리를 쓰는 중 */
+    val aapActive: Boolean = false,
     /** 배터리 숫자 없는 신호(케이스 닫힘/충전 중)를 마지막으로 받은 시각 */
     val noBatterySignalAt: Long = 0,
 )
@@ -112,6 +114,28 @@ object PodRepository {
         recompute(status.timestampMs)
     }
 
+    /** 직접 접속(AAP)으로 받은 배터리. 이 값이 있으면 광고 신호보다 우선한다 */
+    @Synchronized
+    fun onAapBattery(left: Int?, right: Int?, case: Int?, lc: Boolean, rc: Boolean, cc: Boolean) {
+        val prev = _state.value
+        val base = prev.status
+        val now = android.os.SystemClock.elapsedRealtime()
+        val st = PodStatus(
+            modelId = base?.modelId ?: myModel,
+            model = base?.model ?: if (myModel != -1) ProximityParser.modelName(myModel) else "AirPods",
+            left = left, right = right, case = case,
+            leftCharging = lc, rightCharging = rc, caseCharging = cc,
+            leftInEar = false, rightInEar = false,
+            rssi = 0, timestampMs = now,
+        )
+        _state.value = prev.copy(status = st, lastCase = case ?: prev.lastCase, aapActive = true)
+    }
+
+    @Synchronized
+    fun onAapDisconnected() {
+        if (_state.value.aapActive) _state.value = _state.value.copy(aapActive = false)
+    }
+
     /** 기억해 둔 내 에어팟 모델 ID (-1 = 모름) */
     @Volatile
     var myModel: Int = -1
@@ -143,6 +167,11 @@ object PodRepository {
 
     private fun recompute(now: Long) {
         recent.entries.removeAll { now - it.value.timestampMs > STALE_MS }
+        // 직접 접속 중이면 그 값이 정확하므로 유지하고 '방금 받은 값'으로 취급 (변할 때만 새로 온다)
+        if (_state.value.aapActive) {
+            _state.value.status?.let { _state.value = _state.value.copy(status = it.copy(timestampMs = now)) }
+            return
+        }
         // 내 에어팟 모델이 잡히면 그중에서, 없으면 전체에서 가장 가까운 것
         val mine = recent.values.filter { it.modelId == myModel }
         val best = mine.ifEmpty { recent.values.toList() }.maxByOrNull { it.rssi }

@@ -64,6 +64,10 @@ class PodService : Service() {
             val pods = addedDevices.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && AudioConnection.isPodsName(it.productName) }
             if (pods.isEmpty()) return
             pods.forEach { connectedPods.add(it.id) }
+            // 에어팟에 직접 접속해서 정확한 배터리 받기 (실험)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pods.first().address.takeIf { it.isNotBlank() }?.let { AapClient.start(this@PodService, it) }
+            }
             getSystemService(NotificationManager::class.java)?.cancel(ALERT_ID)
             recordSeen(force = true)
         }
@@ -71,6 +75,7 @@ class PodService : Service() {
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
             val gone = removedDevices.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && connectedPods.remove(it.id) }
             if (gone.isEmpty()) return
+            AapClient.stop()
             LocationStore.record(this@PodService, LocationStore.REASON_DISCONNECTED)
             if (getSharedPreferences("settings", MODE_PRIVATE).getBoolean("left_behind_alert", false)) {
                 showLeftBehindAlert(gone.first().productName?.toString() ?: "AirPods")
@@ -208,6 +213,7 @@ class PodService : Service() {
 
     override fun onDestroy() {
         restartHandler.removeCallbacks(delayedRestart)
+        AapClient.stop()
         getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(audioCallback)
         scope.cancel()
         scanner.stop()

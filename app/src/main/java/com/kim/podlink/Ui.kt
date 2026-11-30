@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -144,7 +145,8 @@ fun PodLinkScreen(
                             else -> "연결 안 됨 · $model"
                         },
                     )
-                    if (connected && systemBattery != null) append(" · 🔋$systemBattery%")
+                    if (connected && state.aapActive) append(" · 정밀 배터리")
+                    else if (connected && systemBattery != null) append(" · 🔋$systemBattery%")
                 },
                 color = TextSub, fontSize = 15.sp,
             )
@@ -293,6 +295,7 @@ private fun LiveLabel(state: PodsState, now: Long, diag: Diag) {
     val s = state.status
     val liveBattery = s != null && now - s.timestampMs <= 5_000
     val (text, color) = when {
+        state.aapActive -> "에어팟에 직접 연결됨 · 정확한 배터리" to Green
         !liveBattery && state.scanning && now - state.noBatterySignalAt < 8_000 ->
             "에어팟 신호는 잡혀요 · 케이스가 닫혀 있어서 배터리 숫자가 안 와요. 뚜껑을 열어 보세요" to Orange
         s == null && state.scanning && diag.findMyRssi != null && now - diag.findMyAt < 5_000 ->
@@ -504,6 +507,7 @@ private fun DiagCard(diag: Diag, batteryDiag: String, state: PodsState, now: Lon
                 TextButton(onClick = { open = !open }) { Text(if (open) "접기" else "펼치기") }
             }
             if (open) {
+                val aapStatus by AapClient.status.collectAsState()
                 val ctx = androidx.compose.ui.platform.LocalContext.current
                 val prefs = ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
                 var myModel by remember { mutableStateOf(prefs.getInt(BleScanner.KEY_MY_MODEL, -1)) }
@@ -519,6 +523,7 @@ private fun DiagCard(diag: Diag, batteryDiag: String, state: PodsState, now: Lon
                     "신호 종류: ${diag.typesText().ifEmpty { "-" }}",
                     "마지막 애플 신호: ${diag.lastAppleHex ?: "-"}",
                     "휴대폰 배터리 값: $batteryDiag",
+                    "직접 연결(실험): $aapStatus",
                     "내 에어팟 모델: $myModelText",
                 )
                 Text(
