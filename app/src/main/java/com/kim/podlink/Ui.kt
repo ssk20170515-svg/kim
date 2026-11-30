@@ -141,6 +141,7 @@ fun PodLinkScreen(
                     append(
                         when {
                             connected -> "연결됨 · ${connectedName ?: model}"
+                            state.aapActive -> "연결됨 · $model"
                             otherDeviceName != null -> "에어팟 연결 안 됨 · 지금은 '$otherDeviceName'에 연결됨"
                             else -> "연결 안 됨 · $model"
                         },

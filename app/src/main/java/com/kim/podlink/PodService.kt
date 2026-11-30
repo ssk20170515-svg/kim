@@ -66,7 +66,7 @@ class PodService : Service() {
             pods.forEach { connectedPods.add(it.id) }
             // 에어팟에 직접 접속해서 정확한 배터리 받기 (실험)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                pods.first().address.takeIf { it.isNotBlank() }?.let { AapClient.start(this@PodService, it) }
+                AapClient.kick()
             }
             getSystemService(NotificationManager::class.java)?.cancel(ALERT_ID)
             recordSeen(force = true)
@@ -75,7 +75,6 @@ class PodService : Service() {
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
             val gone = removedDevices.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && connectedPods.remove(it.id) }
             if (gone.isEmpty()) return
-            AapClient.stop()
             LocationStore.record(this@PodService, LocationStore.REASON_DISCONNECTED)
             if (getSharedPreferences("settings", MODE_PRIVATE).getBoolean("left_behind_alert", false)) {
                 showLeftBehindAlert(gone.first().productName?.toString() ?: "AirPods")
@@ -101,6 +100,7 @@ class PodService : Service() {
         super.onCreate()
         createChannel()
         LocationStore.init(this)
+        AapClient.startAuto(this)
         getSystemService(AudioManager::class.java)?.let { am ->
             // 이미 연결된 기기는 "추가" 이벤트가 먼저 한 번 온다
             am.registerAudioDeviceCallback(audioCallback, Handler(Looper.getMainLooper()))

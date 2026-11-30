@@ -32,44 +32,67 @@ object AapClient {
     @Volatile private var running = false
     @Volatile private var socket: BluetoothSocket? = null
     private var thread: Thread? = null
-    private var currentAddress: String? = null
+    private val wake = Object()
 
+    /** 서비스가 켜져 있는 동안 계속: 페어링된 에어팟에 접속을 시도하고, 끊기면 다시 붙는다 */
     @Synchronized
-    fun start(context: Context, address: String) {
-        if (running && address == currentAddress) return
-        stop()
+    fun startAuto(context: Context) {
+        if (running) return
         running = true
-        currentAddress = address
         val app = context.applicationContext
-        thread = Thread({ loop(app, address) }, "aap").also { it.start() }
+        thread = Thread({ autoLoop(app) }, "aap").also { it.start() }
+    }
+
+    /** 에어팟이 다시 연결됐을 때 기다리지 말고 바로 시도 */
+    fun kick() {
+        synchronized(wake) { wake.notifyAll() }
     }
 
     @Synchronized
     fun stop() {
         running = false
-        currentAddress = null
         try {
             socket?.close()
         } catch (_: Exception) {
         }
         socket = null
         thread = null
+        kick()
         PodRepository.onAapDisconnected()
     }
 
-    private fun loop(context: Context, address: String) {
-        var attempt = 0
-        while (running && attempt < 3) {
-            attempt++
-            try {
-                runOnce(context, address)
-            } catch (t: Throwable) {
-                val c = t.cause ?: t
-                _status.value = "실패: ${c.javaClass.simpleName} ${c.message ?: ""}".take(140)
+    private fun autoLoop(context: Context) {
+        while (running) {
+            val device = findPods(context)
+            if (device == null) {
+                _status.value = "페어링된 에어팟을 못 찾음"
+            } else {
+                try {
+                    runOnce(context, device.address)
+                } catch (t: Throwable) {
+                    val c = t.cause ?: t
+                    _status.value = "대기 중 (마지막 오류: ${c.javaClass.simpleName} ${c.message ?: ""})".take(140)
+                }
+                try {
+                    socket?.close()
+                } catch (_: Exception) {
+                }
+                socket = null
+                PodRepository.onAapDisconnected()
             }
-            PodRepository.onAapDisconnected()
-            if (running) SystemClock.sleep(3_000L * attempt)
+            if (!running) break
+            // 화면을 보고 있으면 자주, 아니면 가끔 다시 시도 (에어팟이 다시 연결되면 kick()으로 바로 깨어남)
+            val wait = if (PodRepository.uiVisible.value) 4_000L else 20_000L
+            synchronized(wake) { wake.wait(wait) }
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun findPods(context: Context): BluetoothDevice? = try {
+        context.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices
+            ?.firstOrNull { AudioConnection.isPodsName(it.name) }
+    } catch (_: SecurityException) {
+        null
     }
 
     @SuppressLint("MissingPermission")
