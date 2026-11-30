@@ -296,7 +296,8 @@ private fun LiveLabel(state: PodsState, now: Long, diag: Diag) {
         !liveBattery && state.scanning && now - state.noBatterySignalAt < 8_000 ->
             "에어팟 신호는 잡혀요 · 케이스가 닫혀 있어서 배터리 숫자가 안 와요. 뚜껑을 열어 보세요" to Orange
         s == null && state.scanning ->
-            "에어팟 신호 찾는 중… 케이스를 열어 휴대폰 가까이 두세요\n(받은 신호: 애플 ${diag.appleCount}개 · 에어팟 ${diag.podCount}개)" to TextSub
+            "에어팟 신호 찾는 중… 케이스를 열어 휴대폰 가까이 두세요\n(받은 신호: 애플 ${diag.appleCount}개 · 에어팟 ${diag.podCount}개)" +
+                (if (diag.types.isNotEmpty()) "\n종류: ${diag.typesText()}" else "") to TextSub
         s == null -> (state.error ?: "스캔이 꺼져 있어요") to TextSub
         else -> {
             val age = (now - s.timestampMs).coerceAtLeast(0) / 1000
@@ -515,6 +516,7 @@ private fun DiagCard(diag: Diag, batteryDiag: String, state: PodsState, now: Lon
                     "애플 신호 수신: ${diag.appleCount}개 (마지막 ${ago(diag.lastAppleAt)})",
                     "에어팟 배터리 신호: ${diag.podCount}개 (마지막 ${ago(diag.lastPodAt)}, ${diag.lastPodRssi ?: "-"} dBm)",
                     "마지막 배터리 신호: ${diag.lastPodHex ?: "-"}",
+                    "신호 종류: ${diag.typesText().ifEmpty { "-" }}",
                     "마지막 애플 신호: ${diag.lastAppleHex ?: "-"}",
                     "휴대폰 배터리 값: $batteryDiag",
                     "내 에어팟 모델: $myModelText",

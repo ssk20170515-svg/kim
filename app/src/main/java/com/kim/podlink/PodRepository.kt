@@ -27,7 +27,15 @@ data class Diag(
     val lastPodRssi: Int? = null,
     val lastAppleAt: Long = 0,
     val lastPodAt: Long = 0,
-)
+    /** 애플 신호 종류별 개수와 가장 센 신호 세기. 키 예: "12", "07/19" */
+    val types: Map<String, Pair<Int, Int>> = emptyMap(),
+) {
+    /** 화면 표시용: "12×40(-45) 10×6(-80)" */
+    fun typesText(): String = types.entries
+        .sortedByDescending { it.value.first }
+        .take(5)
+        .joinToString(" ") { (k, v) -> "$k×${v.first}(${v.second})" }
+}
 
 object PodRepository {
     private val _diag = MutableStateFlow(Diag())
@@ -35,10 +43,23 @@ object PodRepository {
 
     @Synchronized
     fun onDiag(all: ByteArray, pod: ByteArray?, rssi: Int, now: Long) {
-        if (pod != null) {
-            val hex = pod.hex()
+        // 애플 신호 안의 [타입, 길이] 덩어리 종류 세기
+        val types = _diag.value.types.toMutableMap()
+        var i = 0
+        while (i + 1 < all.size) {
+            val type = all[i].toInt() and 0xFF
+            val len = all[i + 1].toInt() and 0xFF
+            val key = if (type == 0x07) "07/%02X".format(len) else "%02X".format(type)
+            val (cnt, best) = types[key] ?: (0 to -127)
+            types[key] = (cnt + 1) to maxOf(best, rssi)
+            i += 2 + len
+        }
+        _diag.value = _diag.value.copy(types = types)
+        run {
+            val hex = "${all.hex()}  ($rssi)"
             // 같은 내용이 연달아 오면 한 번만 기록
-            if (log.lastOrNull()?.second != hex) {
+            // 같은 내용이 이미 있으면 기록하지 않음 (애플 신호 전부, 최대 40개)
+            if (log.none { it.second.substringBefore("  (") == all.hex() }) {
                 log.addLast(now to hex)
                 while (log.size > 40) log.removeFirst()
             }

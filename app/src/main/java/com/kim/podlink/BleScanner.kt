@@ -37,7 +37,7 @@ class BleScanner(
             )
             .build()
         val settings = ScanSettings.Builder()
-            .setScanMode(if (fast) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_LOW_POWER)
+            .setScanMode(if (fast) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_BALANCED)
             .setReportDelay(0)
             .build()
 
