@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -86,6 +87,7 @@ fun PodLinkScreen(
     state: PodsState,
     connectedName: String?,
     connected: Boolean,
+    otherDeviceName: String?,
     systemBattery: Int?,
     diag: Diag,
     batteryDiag: String,
@@ -135,7 +137,13 @@ fun PodLinkScreen(
             Spacer(Modifier.width(8.dp))
             Text(
                 buildString {
-                    append(if (connected) "연결됨 · ${connectedName ?: model}" else "연결 안 됨 · $model")
+                    append(
+                        when {
+                            connected -> "연결됨 · ${connectedName ?: model}"
+                            otherDeviceName != null -> "에어팟 연결 안 됨 · 지금은 '$otherDeviceName'에 연결됨"
+                            else -> "연결 안 됨 · $model"
+                        },
+                    )
                     if (connected && systemBattery != null) append(" · 🔋$systemBattery%")
                 },
                 color = TextSub, fontSize = 15.sp,
@@ -494,6 +502,12 @@ private fun DiagCard(diag: Diag, batteryDiag: String, state: PodsState, now: Lon
                 TextButton(onClick = { open = !open }) { Text(if (open) "접기" else "펼치기") }
             }
             if (open) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val prefs = ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+                var myModel by remember { mutableStateOf(prefs.getInt(BleScanner.KEY_MY_MODEL, -1)) }
+                LaunchedEffect(now) { myModel = prefs.getInt(BleScanner.KEY_MY_MODEL, -1) }
+                val myModelText = if (myModel == -1) "아직 모름 (케이스를 열어 폰에 바짝 대세요)"
+                    else "${ProximityParser.modelName(myModel)} (%04X)".format(myModel)
                 fun ago(t: Long) = if (t == 0L) "없음" else "${(now - t) / 1000}초 전"
                 val lines = listOf(
                     "스캔: ${if (state.scanning) "켜짐" else "꺼짐"}${state.error?.let { " ($it)" } ?: ""}",
@@ -502,6 +516,7 @@ private fun DiagCard(diag: Diag, batteryDiag: String, state: PodsState, now: Lon
                     "마지막 배터리 신호: ${diag.lastPodHex ?: "-"}",
                     "마지막 애플 신호: ${diag.lastAppleHex ?: "-"}",
                     "휴대폰 배터리 값: $batteryDiag",
+                    "내 에어팟 모델: $myModelText",
                 )
                 Text(
                     lines.joinToString("\n"),
@@ -526,6 +541,16 @@ private fun DiagCard(diag: Diag, batteryDiag: String, state: PodsState, now: Lon
                     },
                     border = BorderStroke(1.dp, TextSub),
                 ) { Text(if (copied) "복사됨 ✓" else "📋 진단 기록 복사", color = TextMain) }
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = {
+                        prefs.edit().remove(BleScanner.KEY_MY_MODEL).apply()
+                        PodRepository.clear()
+                        myModel = -1
+                    },
+                    border = BorderStroke(1.dp, TextSub),
+                ) { Text("내 에어팟 다시 찾기", color = TextMain) }
+                Text("다른 사람 에어팟이 잡히면 누르고, 내 케이스를 열어 폰에 바짝 대세요.", color = TextSub, fontSize = 12.sp)
             }
         }
     }

@@ -82,6 +82,13 @@ object PodRepository {
         recompute(status.timestampMs)
     }
 
+    /** 내 에어팟 모델을 다시 찾을 때: 지금 값 지우기 */
+    @Synchronized
+    fun clear() {
+        recent.clear()
+        _state.value = _state.value.copy(status = null, lastCase = null)
+    }
+
     /** 설정을 바꿨을 때 화면에 있는 값도 바로 뒤집기 */
     @Synchronized
     fun swapCurrent() {

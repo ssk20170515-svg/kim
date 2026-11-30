@@ -26,7 +26,12 @@ class AudioConnection(private val context: Context) {
     private val handler = Handler(Looper.getMainLooper())
 
     private val _device = MutableStateFlow<AudioDeviceInfo?>(null)
+    /** 연결된 에어팟. 차·스피커 같은 다른 블루투스 기기는 여기에 넣지 않는다 */
     val device: StateFlow<AudioDeviceInfo?> = _device
+
+    private val _otherName = MutableStateFlow<String?>(null)
+    /** 에어팟이 아닌 블루투스 오디오 기기 이름 (예: 차) */
+    val otherName: StateFlow<String?> = _otherName
 
     /** 휴대폰이 알고 있는 연결된 에어팟 배터리 (보통 두 유닛 중 낮은 값). 모르면 null */
     private val _systemBattery = MutableStateFlow<Int?>(null)
@@ -87,9 +92,8 @@ class AudioConnection(private val context: Context) {
     private fun refresh() {
         val candidates = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             .filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
-        // 여러 개면 이름에 Pods 가 들어간 것을 우선
-        _device.value = candidates.firstOrNull { it.productName?.contains("pods", ignoreCase = true) == true }
-            ?: candidates.firstOrNull()
+        _device.value = candidates.firstOrNull { isPodsName(it.productName) }
+        _otherName.value = candidates.firstOrNull { !isPodsName(it.productName) }?.productName?.toString()
         readSystemBattery()
     }
 
@@ -112,5 +116,13 @@ class AudioConnection(private val context: Context) {
             null
         }
         _systemBattery.value = level ?: broadcastLevel
+    }
+
+    companion object {
+        /** 에어팟/비츠로 보이는 이름인지. 차(K5 등)나 스피커로 소리가 나가면 안 되므로 이름으로 구분 */
+        fun isPodsName(name: CharSequence?): Boolean {
+            val n = name?.toString() ?: return false
+            return n.contains("pods", ignoreCase = true) || n.contains("beats", ignoreCase = true) || n.contains("에어팟")
+        }
     }
 }

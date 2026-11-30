@@ -88,7 +88,27 @@ class BleScanner(
             i += 2 + len
         }
         PodRepository.onDiag(data, podChunk, result.rssi, now)
+        found = found?.let(::filterMyModel)
         found?.let { onStatus(result.device.address, it) }
+    }
+
+    /**
+     * 내 에어팟 모델만 통과. 처음으로 아주 가까이(-60dBm 이상)서 배터리가 담긴 신호가 오면 그 모델을 "내 것"으로 기억한다.
+     * 차·지하철에서 옆 사람 에어팟이 섞여 값이 왔다갔다 하는 것을 막는다.
+     */
+    private fun filterMyModel(s: PodStatus): PodStatus? {
+        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        val mine = prefs.getInt(KEY_MY_MODEL, -1)
+        if (mine == -1) {
+            val hasBattery = s.left != null || s.right != null || s.case != null
+            if (s.rssi >= -60 && hasBattery) prefs.edit().putInt(KEY_MY_MODEL, s.modelId).apply()
+            return s
+        }
+        return s.takeIf { it.modelId == mine }
+    }
+
+    companion object {
+        const val KEY_MY_MODEL = "my_model"
     }
 
     @SuppressLint("MissingPermission")

@@ -61,7 +61,7 @@ class PodService : Service() {
     // 에어팟 연결/끊김 감지 → 위치 저장
     private val audioCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
-            val pods = addedDevices.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+            val pods = addedDevices.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && AudioConnection.isPodsName(it.productName) }
             if (pods.isEmpty()) return
             pods.forEach { connectedPods.add(it.id) }
             getSystemService(NotificationManager::class.java)?.cancel(ALERT_ID)

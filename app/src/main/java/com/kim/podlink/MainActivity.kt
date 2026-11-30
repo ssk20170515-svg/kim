@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by PodRepository.state.collectAsStateWithLifecycle()
             val device by audio.device.collectAsStateWithLifecycle()
+            val otherName by audio.otherName.collectAsStateWithLifecycle()
             val playing by player.playing.collectAsStateWithLifecycle()
             val systemBattery by audio.systemBattery.collectAsStateWithLifecycle()
             val diag by PodRepository.diag.collectAsStateWithLifecycle()
@@ -69,6 +70,7 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     connectedName = device?.productName?.toString(),
                     connected = device != null,
+                    otherDeviceName = otherName,
                     systemBattery = systemBattery,
                     diag = diag,
                     batteryDiag = batteryDiag,
