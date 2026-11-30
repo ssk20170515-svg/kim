@@ -11,6 +11,8 @@ data class PodsState(
     val lastCase: Int? = null,
     val scanning: Boolean = false,
     val error: String? = null,
+    /** 배터리 숫자 없는 신호(케이스 닫힘/충전 중)를 마지막으로 받은 시각 */
+    val noBatterySignalAt: Long = 0,
 )
 
 /**
@@ -57,6 +59,11 @@ object PodRepository {
     @Synchronized
     fun onAdvert(address: String, status: PodStatus) {
         if (status.rssi < MIN_RSSI) return
+        // 케이스가 닫혀 있으면 에어팟은 배터리 숫자 없이 짧은 신호만 보낸다 → 배터리 값으로 쓰지 않는다
+        if (status.left == null && status.right == null && status.case == null) {
+            _state.value = _state.value.copy(noBatterySignalAt = status.timestampMs)
+            return
+        }
         recent[address] = status
         recompute(status.timestampMs)
     }
