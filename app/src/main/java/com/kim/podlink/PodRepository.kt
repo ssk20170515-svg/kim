@@ -82,10 +82,15 @@ object PodRepository {
         recompute(status.timestampMs)
     }
 
+    /** 기억해 둔 내 에어팟 모델 ID (-1 = 모름) */
+    @Volatile
+    var myModel: Int = -1
+
     /** 내 에어팟 모델을 다시 찾을 때: 지금 값 지우기 */
     @Synchronized
     fun clear() {
         recent.clear()
+        myModel = -1
         _state.value = _state.value.copy(status = null, lastCase = null)
     }
 
@@ -108,7 +113,9 @@ object PodRepository {
 
     private fun recompute(now: Long) {
         recent.entries.removeAll { now - it.value.timestampMs > STALE_MS }
-        val best = recent.values.maxByOrNull { it.rssi }
+        // 내 에어팟 모델이 잡히면 그중에서, 없으면 전체에서 가장 가까운 것
+        val mine = recent.values.filter { it.modelId == myModel }
+        val best = mine.ifEmpty { recent.values.toList() }.maxByOrNull { it.rssi }
         val prev = _state.value
         // 신호가 끊겨도 마지막 값은 화면에 남겨둔다 (UI가 "마지막 수신 n초 전"으로 표시)
         val status = best ?: prev.status

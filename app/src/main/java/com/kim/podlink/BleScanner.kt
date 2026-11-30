@@ -98,13 +98,17 @@ class BleScanner(
      */
     private fun filterMyModel(s: PodStatus): PodStatus? {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-        val mine = prefs.getInt(KEY_MY_MODEL, -1)
+        var mine = prefs.getInt(KEY_MY_MODEL, -1)
         if (mine == -1) {
             val hasBattery = s.left != null || s.right != null || s.case != null
-            if (s.rssi >= -60 && hasBattery) prefs.edit().putInt(KEY_MY_MODEL, s.modelId).apply()
-            return s
+            if (s.rssi >= -60 && hasBattery) {
+                mine = s.modelId
+                prefs.edit().putInt(KEY_MY_MODEL, mine).apply()
+            }
         }
-        return s.takeIf { it.modelId == mine }
+        // 막지는 않고, 여러 개가 잡힐 때 내 모델을 우선하도록 알려만 준다
+        PodRepository.myModel = mine
+        return s
     }
 
     companion object {

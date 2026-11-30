@@ -152,7 +152,20 @@ class PodService : Service() {
         return START_STICKY
     }
 
+    // 안드로이드는 30초 안에 스캔을 5번 넘게 시작하면 몰래 결과를 안 준다 → 시작 횟수를 제한
+    private val scanStarts = ArrayDeque<Long>()
+    private val restartHandler = Handler(Looper.getMainLooper())
+    private val delayedRestart = Runnable { restartScan() }
+
     private fun restartScan() {
+        val now = SystemClock.elapsedRealtime()
+        while (scanStarts.isNotEmpty() && now - scanStarts.first() > 30_000) scanStarts.removeFirst()
+        if (scanStarts.size >= 4) {
+            restartHandler.removeCallbacks(delayedRestart)
+            restartHandler.postDelayed(delayedRestart, 30_000 - (now - scanStarts.first()) + 500)
+            return
+        }
+        scanStarts.addLast(now)
         val ok = scanner.start(fast)
         PodRepository.setScanning(ok, if (ok) null else if (!scanner.bluetoothOn) "블루투스가 꺼져 있어요" else PodRepository.state.value.error)
     }
@@ -194,6 +207,7 @@ class PodService : Service() {
     }
 
     override fun onDestroy() {
+        restartHandler.removeCallbacks(delayedRestart)
         getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(audioCallback)
         scope.cancel()
         scanner.stop()
