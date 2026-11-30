@@ -108,7 +108,8 @@ class PodService : Service() {
         }
         scanner = BleScanner(
             this,
-            onStatus = { address, status -> PodRepository.onAdvert(address, status) },
+            // 주변 신호는 배터리에는 쓰지 않고(다른 사람 에어팟일 수 있음) '가까이 찾기' 신호 세기에만 쓴다
+            onStatus = { _, status -> PodRepository.onNear(status.rssi, status.timestampMs) },
             onFailed = { msg -> PodRepository.setScanning(false, msg) },
         )
         ContextCompat.registerReceiver(

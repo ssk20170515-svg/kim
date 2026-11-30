@@ -177,7 +177,7 @@ fun PodLinkScreen(
 
         CaseCard(s?.case ?: state.lastCase, isLive = s?.case != null && !stale, charging = s?.caseCharging == true)
 
-        LiveLabel(state, now, diag)
+        LiveLabel(state, now, connected)
         if (connected && !state.aapActive) {
             val aap by AapClient.status.collectAsState()
             Text(
@@ -301,28 +301,17 @@ private fun CaseCard(value: Int?, isLive: Boolean, charging: Boolean) {
 }
 
 @Composable
-private fun LiveLabel(state: PodsState, now: Long, diag: Diag) {
+private fun LiveLabel(state: PodsState, now: Long, connected: Boolean) {
     val s = state.status
-    val liveBattery = s != null && now - s.timestampMs <= 5_000
     val (text, color) = when {
         state.aapActive -> "에어팟에 직접 연결됨 · 정확한 배터리" to Green
-        !liveBattery && state.scanning && now - state.noBatterySignalAt < 8_000 ->
-            "에어팟 신호는 잡혀요 · 케이스가 닫혀 있어서 배터리 숫자가 안 와요. 뚜껑을 열어 보세요" to Orange
-        s == null && state.scanning && diag.findMyRssi != null && now - diag.findMyAt < 5_000 ->
-            "에어팟이 근처에 있어요 · 배터리 신호를 기다리는 중\n케이스 뚜껑을 닫았다가 다시 열어 보세요" to Orange
-        s == null && state.scanning -> "에어팟 신호 찾는 중… 케이스를 열어 휴대폰 가까이 두세요" to TextSub
-        s == null -> (state.error ?: "스캔이 꺼져 있어요") to TextSub
-        else -> {
+        connected -> "에어팟 연결됨 · 배터리 정보 받는 중…" to Orange
+        s != null -> {
             val age = (now - s.timestampMs).coerceAtLeast(0) / 1000
-            when {
-                age <= 5 && state.scanning -> "실시간 수신 중" to Green
-                else -> {
-                    val ago = if (age < 60) "${age}초" else "${age / 60}분"
-                    val hint = if (state.scanning) " · 신호 찾는 중 (케이스를 열어 보세요)" else ""
-                    "마지막 수신 $ago 전$hint" to TextSub
-                }
-            }
+            val ago = if (age < 60) "${age}초" else if (age < 3600) "${age / 60}분" else "${age / 3600}시간"
+            "블루투스 연결이 끊겼어요 · $ago 전 값" to TextSub
         }
+        else -> "블루투스에 연결된 에어팟이 없어요\n에어팟을 폰에 연결하면 배터리가 떠요" to TextSub
     }
     Text(text, color = color, fontSize = 14.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
 }
@@ -649,10 +638,10 @@ private fun FindMyCard(
             Text("가까이 찾기", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             val s = state.status
-            val fresh = s != null && now - s.timestampMs < 6_000
-            // 배터리 신호가 없으면 '나의 찾기' 신호로 대신 (케이스가 닫혀 있어도 나옴)
+            // 주변 에어팟 신호 세기 (배터리 신호 + '나의 찾기' 신호, 케이스가 닫혀 있어도 나옴)
             val fmFresh = diag.findMyRssi != null && now - diag.findMyAt < 5_000
-            val rssi = if (fresh) s!!.rssi else if (fmFresh) diag.findMyRssi else null
+            val fresh = false
+            val rssi = if (fmFresh) diag.findMyRssi else null
             val (label, color) = when {
                 rssi == null -> "신호 없음" to TextSub
                 rssi >= -55 -> "바로 옆이에요!" to Green

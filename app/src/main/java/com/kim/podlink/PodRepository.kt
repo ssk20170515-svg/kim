@@ -114,6 +114,13 @@ object PodRepository {
         recompute(status.timestampMs)
     }
 
+    /** 주변 에어팟 신호 세기 (가까이 찾기용). 2초 안에서는 가장 센 값 유지 */
+    @Synchronized
+    fun onNear(rssi: Int, now: Long) {
+        val d = _diag.value
+        if (now - d.findMyAt > 2_000 || rssi >= (d.findMyRssi ?: -127)) _diag.value = d.copy(findMyRssi = rssi, findMyAt = now)
+    }
+
     /** 직접 접속(AAP)으로 받은 배터리. 이 값이 있으면 광고 신호보다 우선한다 */
     @Synchronized
     fun onAapBattery(left: Int?, right: Int?, case: Int?, lc: Boolean, rc: Boolean, cc: Boolean) {

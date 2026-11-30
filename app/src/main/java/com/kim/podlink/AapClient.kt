@@ -66,10 +66,16 @@ object AapClient {
     }
 
     private fun autoLoop(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                HiddenApiBypass.addHiddenApiExemptions("Landroid/bluetooth/")
+            } catch (_: Throwable) {
+            }
+        }
         while (running) {
             val device = findPods(context)
             if (device == null) {
-                _status.value = "페어링된 에어팟을 못 찾음"
+                _status.value = "블루투스에 연결된 에어팟 없음"
             } else {
                 try {
                     _status.value = "접속 시도: ${device.address.takeLast(5)}"
@@ -93,12 +99,22 @@ object AapClient {
     }
 
     @SuppressLint("MissingPermission")
+    /** 블루투스에 '지금 연결된' 에어팟만. 연결된 게 없으면 null (등록만 된 다른 에어팟은 건드리지 않음) */
     private fun findPods(context: Context): BluetoothDevice? = try {
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
-        val preferred = preferredAddress?.takeIf { BluetoothAdapter.checkBluetoothAddress(it) }
-        if (preferred != null) adapter?.getRemoteDevice(preferred)
-        else adapter?.bondedDevices?.firstOrNull { AudioConnection.isPodsName(it.name) }
+        val connected = adapter?.bondedDevices.orEmpty()
+            .filter { AudioConnection.isPodsName(it.name) && isConnected(it) != false }
+        val preferred = preferredAddress
+        connected.firstOrNull { it.address.equals(preferred, ignoreCase = true) }
+            ?: connected.firstOrNull { isConnected(it) == true }
     } catch (_: SecurityException) {
+        null
+    }
+
+    /** 숨은 API BluetoothDevice.isConnected(). 못 읽으면 null */
+    private fun isConnected(d: BluetoothDevice): Boolean? = try {
+        BluetoothDevice::class.java.getMethod("isConnected").invoke(d) as? Boolean
+    } catch (_: Throwable) {
         null
     }
 
