@@ -11,7 +11,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
@@ -33,6 +38,9 @@ class PodService : Service() {
         private const val CHANNEL_ID = "battery"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "com.kim.podlink.STOP"
+        private const val ALERT_CHANNEL_ID = "left_behind"
+        private const val ALERT_ID = 2
+        private const val SEEN_INTERVAL_MS = 3 * 60_000L
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, PodService::class.java))
@@ -47,6 +55,28 @@ class PodService : Service() {
     private lateinit var scanner: BleScanner
     private var fast = true
     private var lastText: String? = null
+    private var lastSeenRecord = 0L
+    private val connectedPods = HashSet<Int>()
+
+    // 에어팟 연결/끊김 감지 → 위치 저장
+    private val audioCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            val pods = addedDevices.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+            if (pods.isEmpty()) return
+            pods.forEach { connectedPods.add(it.id) }
+            getSystemService(NotificationManager::class.java)?.cancel(ALERT_ID)
+            recordSeen(force = true)
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            val gone = removedDevices.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && connectedPods.remove(it.id) }
+            if (gone.isEmpty()) return
+            LocationStore.record(this@PodService, LocationStore.REASON_DISCONNECTED)
+            if (getSharedPreferences("settings", MODE_PRIVATE).getBoolean("left_behind_alert", false)) {
+                showLeftBehindAlert(gone.first().productName?.toString() ?: "AirPods")
+            }
+        }
+    }
 
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -65,6 +95,11 @@ class PodService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        LocationStore.init(this)
+        getSystemService(AudioManager::class.java)?.let { am ->
+            // 이미 연결된 기기는 "추가" 이벤트가 먼저 한 번 온다
+            am.registerAudioDeviceCallback(audioCallback, Handler(Looper.getMainLooper()))
+        }
         scanner = BleScanner(
             this,
             onStatus = { address, status -> PodRepository.onAdvert(address, status) },
@@ -87,6 +122,7 @@ class PodService : Service() {
             while (true) {
                 PodRepository.prune(SystemClock.elapsedRealtime())
                 updateNotification()
+                recordSeen(force = false)
                 delay(1_000)
             }
         }
@@ -94,10 +130,14 @@ class PodService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
-            ServiceCompat.startForeground(
-                this, NOTIFICATION_ID, buildNotification(currentText()),
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0,
-            )
+            val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+            try {
+                // 위치 타입까지 있어야 백그라운드에서도 위치를 저장할 수 있다
+                val withLocation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) base or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(currentText()), withLocation)
+            } catch (e: Exception) {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(currentText()), base)
+            }
         } catch (e: Exception) {
             // 권한이 없으면 포그라운드 서비스를 시작할 수 없다
             PodRepository.setScanning(false, "권한이 필요해요")
@@ -116,7 +156,37 @@ class PodService : Service() {
         PodRepository.setScanning(ok, if (ok) null else if (!scanner.bluetoothOn) "블루투스가 꺼져 있어요" else PodRepository.state.value.error)
     }
 
+    /** 에어팟이 곁에 있을 때(신호가 잡히거나 연결돼 있을 때) 몇 분마다 위치 저장 */
+    private fun recordSeen(force: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastSeenRecord < SEEN_INTERVAL_MS) return
+        val fresh = PodRepository.state.value.status?.let { now - it.timestampMs < 15_000 } == true
+        if (!fresh && connectedPods.isEmpty()) return
+        lastSeenRecord = now
+        LocationStore.record(this, LocationStore.REASON_SEEN)
+    }
+
+    private fun showLeftBehindAlert(name: String) {
+        val open = PendingIntent.getActivity(
+            this, 2, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_pods)
+            .setContentTitle("$name 연결이 끊겼어요")
+            .setContentText("두고 오지 않았나요? 끊긴 위치를 저장해 뒀어요.")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        try {
+            getSystemService(NotificationManager::class.java)?.notify(ALERT_ID, n)
+        } catch (_: SecurityException) {
+        }
+    }
+
     override fun onDestroy() {
+        getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(audioCallback)
         scope.cancel()
         scanner.stop()
         try {
@@ -173,6 +243,11 @@ class PodService : Service() {
             NotificationChannel(CHANNEL_ID, "에어팟 배터리", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "알림창에 에어팟 배터리를 표시합니다"
                 setShowBadge(false)
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(ALERT_CHANNEL_ID, "에어팟 두고 가기 알림", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "에어팟 연결이 끊기면 알려줍니다"
             },
         )
     }

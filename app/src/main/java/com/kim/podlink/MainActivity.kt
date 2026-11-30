@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
     private var locationOn by mutableStateOf(true)
     private var batteryOptIgnored by mutableStateOf(true)
     private var keepRunning by mutableStateOf(true)
+    private var leftBehindAlert by mutableStateOf(false)
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -49,6 +50,8 @@ class MainActivity : ComponentActivity() {
         audio = AudioConnection(this)
         player = FindSoundPlayer(applicationContext)
         keepRunning = prefs().getBoolean(KEY_KEEP_RUNNING, true)
+        leftBehindAlert = prefs().getBoolean(KEY_LEFT_BEHIND, false)
+        LocationStore.init(this)
 
         setContent {
             val state by PodRepository.state.collectAsStateWithLifecycle()
@@ -57,6 +60,7 @@ class MainActivity : ComponentActivity() {
             val systemBattery by audio.systemBattery.collectAsStateWithLifecycle()
             val diag by PodRepository.diag.collectAsStateWithLifecycle()
             val batteryDiag by audio.batteryDiag.collectAsStateWithLifecycle()
+            val lastLocation by LocationStore.last.collectAsStateWithLifecycle()
 
             PodLinkTheme {
                 PodLinkScreen(
@@ -66,6 +70,13 @@ class MainActivity : ComponentActivity() {
                     systemBattery = systemBattery,
                     diag = diag,
                     batteryDiag = batteryDiag,
+                    lastLocation = lastLocation,
+                    leftBehindAlert = leftBehindAlert,
+                    onLeftBehindAlertChange = { on ->
+                        leftBehindAlert = on
+                        prefs().edit().putBoolean(KEY_LEFT_BEHIND, on).apply()
+                    },
+                    onOpenMap = ::openMap,
                     playing = playing,
                     permsGranted = permsGranted,
                     locationOn = locationOn,
@@ -131,10 +142,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openMap(loc: SavedLocation) {
+        val label = Uri.encode("에어팟 (${loc.reason})")
+        val uri = Uri.parse("geo:${loc.lat},${loc.lon}?q=${loc.lat},${loc.lon}($label)")
+        try {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "지도 앱 선택"))
+        } catch (_: Exception) {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://maps.google.com/?q=${loc.lat},${loc.lon}")))
+        }
+    }
+
     private fun prefs() = getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     companion object {
         private const val KEY_KEEP_RUNNING = "keep_running"
+        private const val KEY_LEFT_BEHIND = "left_behind_alert"
 
         fun requiredPermissions(): Array<String> = buildList {
             add(Manifest.permission.ACCESS_FINE_LOCATION)

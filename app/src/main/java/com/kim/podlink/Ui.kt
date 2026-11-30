@@ -89,6 +89,10 @@ fun PodLinkScreen(
     systemBattery: Int?,
     diag: Diag,
     batteryDiag: String,
+    lastLocation: SavedLocation?,
+    leftBehindAlert: Boolean,
+    onLeftBehindAlertChange: (Boolean) -> Unit,
+    onOpenMap: (SavedLocation) -> Unit,
     playing: FindSoundPlayer.Side?,
     permsGranted: Boolean,
     locationOn: Boolean,
@@ -171,7 +175,9 @@ fun PodLinkScreen(
             onStop = onStopSound,
         )
 
-        SettingsCard(keepRunning, onKeepRunningChange, batteryOptIgnored, onRequestBatteryOpt)
+        FindMyCard(state, now, connected, lastLocation, onOpenMap)
+
+        SettingsCard(keepRunning, onKeepRunningChange, batteryOptIgnored, onRequestBatteryOpt, leftBehindAlert, onLeftBehindAlertChange)
 
         DiagCard(diag, batteryDiag, state, now)
 
@@ -390,6 +396,8 @@ private fun SettingsCard(
     onKeepRunningChange: (Boolean) -> Unit,
     batteryOptIgnored: Boolean,
     onRequestBatteryOpt: () -> Unit,
+    leftBehindAlert: Boolean,
+    onLeftBehindAlertChange: (Boolean) -> Unit,
 ) {
     Card(Modifier.fillMaxWidth()) {
         Column {
@@ -401,6 +409,19 @@ private fun SettingsCard(
                 Switch(
                     checked = keepRunning,
                     onCheckedChange = onKeepRunningChange,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Green),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("연결 끊기면 알림", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("에어팟을 두고 가면 바로 알려줘요 (케이스에 넣을 때도 울릴 수 있어요)", color = TextSub, fontSize = 13.sp)
+                }
+                Switch(
+                    checked = leftBehindAlert,
+                    onCheckedChange = onLeftBehindAlertChange,
+                    enabled = keepRunning,
                     colors = SwitchDefaults.colors(checkedTrackColor = Green),
                 )
             }
@@ -470,6 +491,114 @@ private fun DiagCard(diag: Diag, batteryDiag: String, state: PodsState, now: Lon
                 )
                 Spacer(Modifier.height(6.dp))
                 Text("문제가 있으면 이 화면을 캡처해서 보내주세요.", color = TextSub, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+private fun agoText(ms: Long): String {
+    val m = ms / 60_000
+    return when {
+        m < 1 -> "방금 전"
+        m < 60 -> "${m}분 전"
+        m < 60 * 24 -> "${m / 60}시간 전"
+        else -> "${m / (60 * 24)}일 전"
+    }
+}
+
+@Composable
+private fun FindMyCard(
+    state: PodsState,
+    now: Long,
+    connected: Boolean,
+    last: SavedLocation?,
+    onOpenMap: (SavedLocation) -> Unit,
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column {
+            Text("나의 찾기", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "에어팟과 마지막으로 함께 있던 곳, 연결이 끊긴 곳을 기억해 둬요.",
+                color = TextSub, fontSize = 14.sp, lineHeight = 20.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+
+            // 1) 마지막 위치
+            if (last == null) {
+                Text("아직 저장된 위치가 없어요. 에어팟을 연결해 두면 자동으로 저장돼요.", color = TextSub, fontSize = 14.sp)
+            } else {
+                val wall = System.currentTimeMillis()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("📍", fontSize = 22.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(last.reason, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            last.address ?: "%.5f, %.5f".format(last.lat, last.lon),
+                            color = TextSub, fontSize = 13.sp, lineHeight = 18.sp,
+                        )
+                        Text(
+                            "${agoText(wall - last.time)} · 오차 약 ${last.accuracy.toInt()}m",
+                            color = TextSub, fontSize = 12.sp,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = { onOpenMap(last) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Green),
+                ) {
+                    Text("🗺️ 지도에서 보기", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            }
+
+            // 2) 가까이 찾기 (신호 세기)
+            Spacer(Modifier.height(18.dp))
+            Text("가까이 찾기", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            val s = state.status
+            val fresh = s != null && now - s.timestampMs < 6_000
+            val rssi = if (fresh) s!!.rssi else null
+            val (label, color) = when {
+                rssi == null -> "신호 없음" to TextSub
+                rssi >= -55 -> "바로 옆이에요!" to Green
+                rssi >= -68 -> "아주 가까워요" to Green
+                rssi >= -80 -> "가까워요" to Orange
+                else -> "멀어요" to Red
+            }
+            Text(
+                if (rssi == null) "케이스를 열어 두거나 귀에서 뺀 에어팟이 근처에 있으면 신호가 잡혀요. 휴대폰을 들고 움직여 보세요."
+                else "휴대폰을 들고 천천히 움직이면서 막대가 길어지는 쪽으로 가세요.",
+                color = TextSub, fontSize = 13.sp, lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(14.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(Track),
+                ) {
+                    if (rssi != null) {
+                        val frac = ((rssi + 100f) / 60f).coerceIn(0.05f, 1f)
+                        Box(
+                            Modifier
+                                .fillMaxWidth(frac)
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(color),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(label, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (connected) {
+                Spacer(Modifier.height(10.dp))
+                Text("연결돼 있으면 위의 '소리 울리기'가 가장 빨라요.", color = TextSub, fontSize = 12.sp)
             }
         }
     }
