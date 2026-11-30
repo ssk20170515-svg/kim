@@ -292,7 +292,6 @@ private fun LiveLabel(state: PodsState, now: Long) {
 @Composable
 private fun FindCard(
     connected: Boolean,
-    systemBattery: Int?,
     playing: FindSoundPlayer.Side?,
     leftInEar: Boolean,
     rightInEar: Boolean,
