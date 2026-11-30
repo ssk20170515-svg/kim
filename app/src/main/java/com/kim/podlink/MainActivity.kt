@@ -54,12 +54,14 @@ class MainActivity : ComponentActivity() {
             val state by PodRepository.state.collectAsStateWithLifecycle()
             val device by audio.device.collectAsStateWithLifecycle()
             val playing by player.playing.collectAsStateWithLifecycle()
+            val systemBattery by audio.systemBattery.collectAsStateWithLifecycle()
 
             PodLinkTheme {
                 PodLinkScreen(
                     state = state,
                     connectedName = device?.productName?.toString(),
                     connected = device != null,
+                    systemBattery = systemBattery,
                     playing = playing,
                     permsGranted = permsGranted,
                     locationOn = locationOn,
@@ -133,7 +135,10 @@ class MainActivity : ComponentActivity() {
         fun requiredPermissions(): Array<String> = buildList {
             add(Manifest.permission.ACCESS_FINE_LOCATION)
             add(Manifest.permission.ACCESS_COARSE_LOCATION)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(Manifest.permission.BLUETOOTH_SCAN)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_SCAN)
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
         }.toTypedArray()
     }

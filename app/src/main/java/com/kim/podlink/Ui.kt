@@ -86,6 +86,7 @@ fun PodLinkScreen(
     state: PodsState,
     connectedName: String?,
     connected: Boolean,
+    systemBattery: Int?,
     playing: FindSoundPlayer.Side?,
     permsGranted: Boolean,
     locationOn: Boolean,
@@ -107,6 +108,8 @@ fun PodLinkScreen(
         }
     }
     val s = state.status
+    // 30초 넘게 신호가 없으면 지금 상태가 아닐 수 있으니 회색으로 표시
+    val stale = s == null || now - s.timestampMs > 30_000
     val model = s?.model ?: connectedName?.takeIf { it.contains("pods", true) } ?: "AirPods"
 
     Column(
@@ -123,7 +126,10 @@ fun PodLinkScreen(
             Box(Modifier.size(9.dp).clip(CircleShape).background(if (connected) Green else TextSub))
             Spacer(Modifier.width(8.dp))
             Text(
-                if (connected) "연결됨 · ${connectedName ?: model}" else "연결 안 됨 · $model",
+                buildString {
+                    append(if (connected) "연결됨 · ${connectedName ?: model}" else "연결 안 됨 · $model")
+                    if (connected && systemBattery != null) append(" · 🔋$systemBattery%")
+                },
                 color = TextSub, fontSize = 15.sp,
             )
         }
@@ -146,11 +152,11 @@ fun PodLinkScreen(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            PodCard("왼쪽", s?.left, s?.leftCharging == true, s?.leftInEar == true, Modifier.weight(1f))
-            PodCard("오른쪽", s?.right, s?.rightCharging == true, s?.rightInEar == true, Modifier.weight(1f))
+            PodCard("왼쪽", s?.left, s?.leftCharging == true, s?.leftInEar == true, stale, Modifier.weight(1f))
+            PodCard("오른쪽", s?.right, s?.rightCharging == true, s?.rightInEar == true, stale, Modifier.weight(1f))
         }
 
-        CaseCard(s?.case ?: state.lastCase, isLive = s?.case != null, charging = s?.caseCharging == true)
+        CaseCard(s?.case ?: state.lastCase, isLive = s?.case != null && !stale, charging = s?.caseCharging == true)
 
         LiveLabel(state, now)
 
@@ -185,11 +191,11 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 }
 
 @Composable
-private fun PodCard(label: String, value: Int?, charging: Boolean, inEar: Boolean, modifier: Modifier) {
+private fun PodCard(label: String, value: Int?, charging: Boolean, inEar: Boolean, stale: Boolean, modifier: Modifier) {
     Card(modifier) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(130.dp), contentAlignment = Alignment.Center) {
-                val color = levelColor(value)
+                val color = if (stale) TextSub else levelColor(value)
                 Canvas(Modifier.fillMaxSize()) {
                     val stroke = 12.dp.toPx()
                     val inset = stroke / 2
@@ -201,7 +207,7 @@ private fun PodCard(label: String, value: Int?, charging: Boolean, inEar: Boolea
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(value?.toString() ?: "--", color = TextMain, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                    Text(value?.toString() ?: "--", color = if (stale) TextSub else TextMain, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                     Text("%", color = TextSub, fontSize = 12.sp)
                 }
             }
@@ -209,6 +215,7 @@ private fun PodCard(label: String, value: Int?, charging: Boolean, inEar: Boolea
             Text(label, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             when {
+                stale -> Text(if (value == null) "신호 없음" else "이전 값", color = TextSub, fontSize = 14.sp)
                 charging -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("⚡", color = Yellow, fontSize = 14.sp)
                     Spacer(Modifier.width(4.dp))
@@ -271,8 +278,11 @@ private fun LiveLabel(state: PodsState, now: Long) {
             val age = (now - s.timestampMs).coerceAtLeast(0) / 1000
             when {
                 age <= 5 && state.scanning -> "실시간 수신 중" to Green
-                age < 60 -> "마지막 수신 ${age}초 전" to TextSub
-                else -> "마지막 수신 ${age / 60}분 전" to TextSub
+                else -> {
+                    val ago = if (age < 60) "${age}초" else "${age / 60}분"
+                    val hint = if (state.scanning) " · 신호 찾는 중 (케이스를 열어 보세요)" else ""
+                    "마지막 수신 $ago 전$hint" to TextSub
+                }
             }
         }
     }
@@ -282,6 +292,7 @@ private fun LiveLabel(state: PodsState, now: Long) {
 @Composable
 private fun FindCard(
     connected: Boolean,
+    systemBattery: Int?,
     playing: FindSoundPlayer.Side?,
     leftInEar: Boolean,
     rightInEar: Boolean,

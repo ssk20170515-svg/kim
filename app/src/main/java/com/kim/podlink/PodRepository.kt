@@ -18,8 +18,8 @@ data class PodsState(
  * 에어팟은 MAC 주소를 주기적으로 바꾸므로 주소로 구분할 수 없다 → 최근 몇 초 안의 신호 중 가장 센 것을 쓴다.
  */
 object PodRepository {
-    /** 이보다 약한 신호는 옆 사람 에어팟일 확률이 높아 무시 */
-    const val MIN_RSSI = -75
+    /** 이보다 약한 신호는 무시. 귀에 끼고 폰이 주머니에 있으면 -80 ~ -88 정도라 너무 높게 잡으면 안 된다 */
+    const val MIN_RSSI = -92
     private const val STALE_MS = 8_000L
 
     private val recent = HashMap<String, PodStatus>()
