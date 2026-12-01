@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "PodLink"
-include(":app")
+include(":app", ":keyboard")

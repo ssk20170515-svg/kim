@@ -32,22 +32,34 @@ jobs:
           name: PodLink-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
+      - name: Upload keyboard APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MatchumKeyboard-apk
+          path: keyboard/build/outputs/apk/debug/keyboard-debug.apk
+
       - name: Commit APK to repo
         if: ${{ !contains(github.event.head_commit.message, '[apk]') }}
         run: |
           mkdir -p apk
           cp app/build/outputs/apk/debug/app-debug.apk apk/PodLink.apk
+          cp keyboard/build/outputs/apk/debug/keyboard-debug.apk apk/MatchumKeyboard.apk
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add apk/PodLink.apk
-          git commit -m "Update PodLink.apk [apk] [skip ci]" || exit 0
+          git add apk/PodLink.apk apk/MatchumKeyboard.apk
+          git commit -m "Update APKs [apk] [skip ci]" || exit 0
           git push
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: PodLink (최신)
-          body: 아래 PodLink.apk 를 휴대폰에서 받아 설치하세요.
-          files: apk/PodLink.apk
+          name: PodLink · 맞춤키보드 (최신)
+          body: |
+            아래 파일을 휴대폰에서 받아 설치하세요.
+            - PodLink.apk — 에어팟 도우미
+            - MatchumKeyboard.apk — 맞춤법·번역 키보드
+          files: |
+            apk/PodLink.apk
+            apk/MatchumKeyboard.apk
           make_latest: true
