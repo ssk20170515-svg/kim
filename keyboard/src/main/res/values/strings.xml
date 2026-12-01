@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">맞춤키보드</string>
+    <string name="overlay_name">맞춤키보드 버튼 (삼성 키보드 위)</string>
+    <string name="overlay_summary">키보드 위에 맞춤법·번역 버튼을 띄웁니다</string>
+    <string name="overlay_desc">삼성 키보드 등 지금 쓰는 키보드가 올라오면 그 위에 작은 ✓ 버튼을 띄웁니다. 버튼을 눌러 맞춤법·번역·다듬기를 고르면, 접근성 기능으로 지금 입력창의 글을 읽어 검사하고 [바꾸기]를 누르면 입력창 글을 고친 글로 바꿉니다. 버튼을 누를 때만 그 글이 네이버·구글(또는 설정한 Gemini)로 전송되며, 다른 화면 내용은 읽거나 저장하거나 전송하지 않습니다. 비밀번호 칸에서는 동작하지 않습니다.</string>
 </resources>

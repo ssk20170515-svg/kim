@@ -1,0 +1,37 @@
+package com.kim.keyboard
+
+import android.content.Context
+
+/** 앱 설정 (키보드·떠 있는 버튼·설정 화면이 함께 씀). */
+class Prefs(context: Context) {
+    private val sp = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** "free" = 네이버·구글 공개 주소, "gemini" = Gemini API */
+    var engine: String
+        get() = sp.getString("engine", ENGINE_FREE) ?: ENGINE_FREE
+        set(v) = sp.edit().putString("engine", v).apply()
+
+    var geminiKey: String
+        get() = sp.getString("gemini_key", "") ?: ""
+        set(v) = sp.edit().putString("gemini_key", v.trim()).apply()
+
+    var geminiModel: String
+        get() = sp.getString("gemini_model", DEFAULT_MODEL)?.ifBlank { DEFAULT_MODEL } ?: DEFAULT_MODEL
+        set(v) = sp.edit().putString("gemini_model", v.trim()).apply()
+
+    val useGemini: Boolean get() = engine == ENGINE_GEMINI && geminiKey.isNotBlank()
+
+    /** 떠 있는 버튼 위치: 화면 왼쪽에서 x(px), 키보드 위쪽에서 dy(px) 만큼 위 */
+    var bubbleX: Int
+        get() = sp.getInt("bubble_x", -1)
+        set(v) = sp.edit().putInt("bubble_x", v).apply()
+    var bubbleDy: Int
+        get() = sp.getInt("bubble_dy", -1)
+        set(v) = sp.edit().putInt("bubble_dy", v).apply()
+
+    companion object {
+        const val ENGINE_FREE = "free"
+        const val ENGINE_GEMINI = "gemini"
+        const val DEFAULT_MODEL = "gemini-flash-latest"
+    }
+}

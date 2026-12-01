@@ -4,75 +4,134 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
+import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** 앱을 열면 나오는 설정 안내 화면: 키보드 켜기 → 키보드 고르기 → 써 보기. */
+/** 설정 화면: 삼성 키보드 위 버튼 켜기 / 맞춤키보드 켜기 / Gemini 설정 / 써 보기. */
 class SetupActivity : Activity() {
 
-    private lateinit var step1: TextView
-    private lateinit var step2: TextView
-    private lateinit var status: TextView
+    private lateinit var prefs: Prefs
+    private lateinit var overlayStatus: TextView
+    private lateinit var kbStatus: TextView
+    private lateinit var freeBtn: TextView
+    private lateinit var geminiBtn: TextView
+    private lateinit var geminiBox: LinearLayout
+    private lateinit var keyField: EditText
+    private lateinit var modelField: EditText
+    private lateinit var testStatus: TextView
+
+    private val bg = Color.parseColor("#1E1F22")
+    private val card = Color.parseColor("#2B2C30")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(48), dp(24), dp(24))
-            setBackgroundColor(Color.parseColor("#1E1F22"))
+            setPadding(dp(20), dp(44), dp(20), dp(32))
         }
         box.addView(text("맞춤키보드", 28f, bold = true))
-        box.addView(text("키보드 위 버튼으로 맞춤법 검사와 번역을 바로 할 수 있어요.", 15f, Color.parseColor("#A8AAB0")).apply {
-            setPadding(0, dp(6), 0, dp(24))
+        box.addView(text("키보드 위 버튼으로 맞춤법·번역·다듬기를 바로 해요.", 15f, Ui.sub).pad(bottom = 16))
+
+        // ---------- 방법 1: 삼성 키보드 위에 ----------
+        val c1 = card("방법 1 · 삼성 키보드 그대로 쓰기 (추천)")
+        c1.addView(text("지금 쓰는 삼성 키보드가 올라오면 그 위에 작은 ✓ 버튼이 떠요. 버튼은 끌어서 원하는 곳으로 옮길 수 있어요.", 14f, Ui.sub).pad(bottom = 10))
+        c1.addView(button("접근성에서 ‘맞춤키보드 버튼’ 켜기") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
+        c1.addView(text(
+            "설정 → 접근성 → 설치된 앱 → 맞춤키보드 버튼 → 켜기\n\n" +
+                "⚠ 회색으로 막혀서 켜지지 않으면 (안드로이드 13 이상):\n" +
+                "아래 버튼 → 오른쪽 위 ⋮ → ‘제한된 설정 허용’ 을 누른 뒤 다시 켜 주세요.",
+            13f, Color.parseColor("#C8CAD0")
+        ).pad(top = 4, bottom = 8))
+        c1.addView(button("앱 정보 열기 (제한된 설정 허용)", Ui.func) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        })
+        overlayStatus = text("", 14f, Ui.green)
+        c1.addView(overlayStatus)
+        box.addView(c1)
 
-        step1 = button("1. 설정에서 맞춤키보드 켜기") {
-            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-        }
-        box.addView(step1)
-        step2 = button("2. 맞춤키보드로 바꾸기") {
+        // ---------- 방법 2: 맞춤키보드 자체 ----------
+        val c2 = card("방법 2 · 맞춤키보드로 바꿔 쓰기")
+        c2.addView(text("두벌식 한글 키보드 자체에 버튼 막대가 붙어 있어요.", 14f, Ui.sub).pad(bottom = 10))
+        c2.addView(button("1. 설정에서 맞춤키보드 켜기") { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) })
+        c2.addView(button("2. 맞춤키보드로 바꾸기") {
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
-        }
-        box.addView(step2)
-        status = text("", 14f, Color.parseColor("#3DDC84")).apply { setPadding(0, dp(4), 0, dp(16)) }
-        box.addView(status)
+        })
+        kbStatus = text("", 14f, Ui.green)
+        c2.addView(kbStatus)
+        box.addView(c2)
 
-        box.addView(text("3. 여기서 써 보기", 16f, bold = true))
-        box.addView(EditText(this).apply {
-            hint = "예) 갤럭시 폴드 사고십다"
+        // ---------- Gemini ----------
+        val c3 = card("AI 엔진 · Gemini")
+        c3.addView(text(
+            "Gemini 를 켜면 대화체에 맞게 고쳐 줘요: 반말·ㅋㅋ 같은 말투는 살리고 맞춤법만 고치고, 번역도 채팅 말투로 자연스럽게. ✨다듬기 버튼도 생겨요.",
+            14f, Ui.sub
+        ).pad(bottom = 10))
+        val seg = LinearLayout(this)
+        freeBtn = button("기본 (네이버·구글)", Ui.func) { setEngine(Prefs.ENGINE_FREE) }
+        geminiBtn = button("Gemini", Ui.func) { setEngine(Prefs.ENGINE_GEMINI) }
+        seg.addView(freeBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        seg.addView(geminiBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        c3.addView(seg)
+
+        geminiBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        geminiBox.addView(text("API 키", 14f, bold = true).pad(top = 8))
+        keyField = field("AIza… 로 시작하는 키", prefs.geminiKey, password = true)
+        geminiBox.addView(keyField)
+        geminiBox.addView(button("무료 API 키 받기 (Google AI Studio)", Ui.func) {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
+        })
+        geminiBox.addView(text("구글 계정으로 들어가서 ‘Create API key’ → 복사해서 위 칸에 붙여넣기", 12f, Ui.sub).pad(bottom = 8))
+        geminiBox.addView(text("모델 (보통은 그대로 두세요)", 14f, bold = true))
+        modelField = field(Prefs.DEFAULT_MODEL, prefs.geminiModel, password = false)
+        geminiBox.addView(modelField)
+        geminiBox.addView(button("저장하고 테스트") { saveAndTest() })
+        testStatus = text("", 14f, Ui.green)
+        geminiBox.addView(testStatus)
+        c3.addView(geminiBox)
+        box.addView(c3)
+
+        // ---------- 써 보기 ----------
+        val c4 = card("써 보기")
+        c4.addView(EditText(this).apply {
+            hint = "예) 낼 몇시에 만날꺼야? 나 좀 늦을것 같애 ㅠㅠ"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             minLines = 3
             gravity = Gravity.TOP
         })
+        box.addView(c4)
 
         box.addView(text(
             """
             사용법
-            • ✓ 맞춤법: 입력창의 글을 검사해서 고친 결과를 보여 줘요. [바꾸기]를 누르면 바로 바뀌어요.
-            • 文A 번역: 한글은 영어로, 다른 말은 한국어로 번역해요. 결과 아래에서 언어를 바꿀 수 있어요.
-            • 글 일부만 하려면 그 부분을 길게 눌러 선택한 뒤 버튼을 누르세요.
-            • 한/A 키: 한글↔영어. 길게 누르면 다른 키보드로 바꿔요.
-            • ⇧ 키: 쌍자음(ㄲ ㄸ ㅃ ㅆ ㅉ)과 ㅒ ㅖ. 영어에서 두 번 빨리 누르면 대문자 고정.
+            • ✓ 맞춤법: 입력창 글을 검사 → [바꾸기] 누르면 바로 바뀜
+            • 文A 번역: 한글은 영어로, 다른 말은 한국어로. 결과 아래에서 언어 바꾸기
+            • ✨ 다듬기 (Gemini): 뜻과 말투는 그대로, 더 자연스럽게
+            • 일부만 하려면 그 부분을 선택한 뒤 버튼
 
-            개인정보 안내
-            맞춤법은 네이버 맞춤법 검사기, 번역은 구글 번역으로 보내서 처리해요.
-            버튼을 누를 때만 그 글이 전송되고, 평소 타자는 어디로도 보내지 않아요.
-            비밀번호 칸에서는 두 기능이 꺼져 있어요.
-            """.trimIndent(), 14f, Color.parseColor("#C8CAD0")
-        ).apply { setPadding(0, dp(24), 0, 0); setLineSpacing(0f, 1.3f) })
+            개인정보
+            버튼을 누를 때만 그 입력창 글이 네이버·구글(또는 Gemini)로 전송돼요.
+            평소 타자나 다른 화면 내용은 어디로도 보내지 않고, 비밀번호 칸에서는 꺼져 있어요.
+            """.trimIndent(), 13f, Color.parseColor("#C8CAD0")
+        ).apply { setLineSpacing(0f, 1.3f) }.pad(top = 8))
 
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#1E1F22"))
+            setBackgroundColor(bg)
             addView(box)
         })
+        setEngine(prefs.engine)
     }
 
     override fun onResume() {
@@ -82,21 +141,66 @@ class SetupActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) refresh() // 키보드 고르기 창을 닫은 뒤 갱신
+        if (hasFocus) refresh()
     }
 
     private fun refresh() {
+        val a11y = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+        overlayStatus.text = if (a11y.contains("$packageName/")) "✓ 켜져 있어요. 아무 앱에서 키보드를 올려 보세요." else ""
+
         val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
         val enabled = imm.enabledInputMethodList.any { it.packageName == packageName }
         val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
             ?.startsWith("$packageName/") == true
-        step1.alpha = if (enabled) 0.5f else 1f
-        step2.alpha = if (current) 0.5f else 1f
-        status.text = when {
-            current -> "✓ 준비 완료! 아래 칸을 눌러 써 보세요."
-            enabled -> "✓ 켜졌어요. 이제 2번을 눌러 맞춤키보드를 고르세요."
+        kbStatus.text = when {
+            current -> "✓ 지금 맞춤키보드를 쓰는 중이에요."
+            enabled -> "✓ 켜졌어요. 2번을 눌러 맞춤키보드를 고르세요."
             else -> ""
         }
+    }
+
+    private fun setEngine(e: String) {
+        prefs.engine = e
+        val gem = e == Prefs.ENGINE_GEMINI
+        freeBtn.background = Ui.round(if (gem) Ui.func else Ui.accent, dp(12).toFloat())
+        geminiBtn.background = Ui.round(if (gem) Ui.accent else Ui.func, dp(12).toFloat())
+        geminiBox.visibility = if (gem) View.VISIBLE else View.GONE
+    }
+
+    private fun saveAndTest() {
+        prefs.geminiKey = keyField.text.toString()
+        prefs.geminiModel = modelField.text.toString()
+        if (prefs.geminiKey.isBlank()) { testStatus.setTextColor(Color.parseColor("#FF6B6B")); testStatus.text = "API 키를 넣어 주세요."; return }
+        testStatus.setTextColor(Ui.sub)
+        testStatus.text = "테스트 중…"
+        val key = prefs.geminiKey
+        val model = prefs.geminiModel
+        Thread {
+            val r = runCatching {
+                Gemini.generate(key, model, TextEngine.SPELL_PROMPT, "낼 몇시에 만날꺼야? 나 좀 늦을것 같애 ㅠㅠ")
+            }
+            runOnUiThread {
+                r.onSuccess {
+                    testStatus.setTextColor(Ui.green)
+                    testStatus.text = "✓ 저장됨. Gemini 가 고친 예시:\n$it"
+                }.onFailure {
+                    testStatus.setTextColor(Color.parseColor("#FF6B6B"))
+                    testStatus.text = "✕ ${it.message}"
+                }
+            }
+        }.start()
+    }
+
+    // ---------- 작은 부품 ----------
+
+    private fun card(title: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = Ui.round(card, dp(16).toFloat())
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(14) }
+        addView(text(title, 17f, bold = true).pad(bottom = 6))
     }
 
     private fun text(s: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false) =
@@ -107,18 +211,31 @@ class SetupActivity : Activity() {
             if (bold) typeface = Typeface.DEFAULT_BOLD
         }
 
-    private fun button(s: String, click: () -> Unit) = TextView(this).apply {
+    private fun TextView.pad(top: Int = 0, bottom: Int = 0) = apply { setPadding(0, dp(top), 0, dp(bottom)) }
+
+    private fun field(hint: String, value: String, password: Boolean) = EditText(this).apply {
+        this.hint = hint
+        setText(value)
+        setTextColor(Color.WHITE)
+        setHintTextColor(Color.GRAY)
+        isSingleLine = true
+        inputType = if (password) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    }
+
+    private fun button(s: String, color: Int = Ui.accent, click: () -> Unit) = TextView(this).apply {
         text = s
-        textSize = 17f
+        textSize = 16f
+        gravity = Gravity.CENTER
         setTextColor(Color.WHITE)
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(dp(18), dp(16), dp(18), dp(16))
-        background = GradientDrawable().apply { setColor(Color.parseColor("#2F6FED")); cornerRadius = dp(12).toFloat() }
+        setPadding(dp(14), dp(14), dp(14), dp(14))
+        background = Ui.round(color, dp(12).toFloat())
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(10) }
+        ).apply { bottomMargin = dp(8) }
         setOnClickListener { click() }
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
+    private fun dp(v: Int) = Ui.dp(this, v)
 }
