@@ -9,24 +9,26 @@ class TextEngine(context: Context) {
 
     data class Result(val text: String, val title: String)
 
-    val geminiOn: Boolean get() = prefs.useGemini
-    val maxLength: Int get() = if (geminiOn) 4000 else TextTools.MAX_SPELL
+    /** Gemini 나 Claude 를 쓰는 중인지 */
+    val aiOn: Boolean get() = prefs.useGemini || prefs.useClaude
+    private val aiName: String get() = if (prefs.useClaude) "Claude" else "Gemini"
+    val maxLength: Int get() = if (aiOn) 4000 else TextTools.MAX_SPELL
 
     /** [live] = 실시간 검사 (여러 모델에 번갈아 보내서 한도에 안 걸리게) */
     fun spell(text: String, live: Boolean = false): Result {
-        if (geminiOn) {
-            return if (prefs.keepTone) Result(gemini(SPELL_PROMPT, text, live), "맞춤법 · 말투 그대로 (Gemini)")
-            else Result(gemini(SPELL_STRICT_PROMPT, text, live), "맞춤법 · 표준어로 꼼꼼히 (Gemini)")
+        if (aiOn) {
+            return if (prefs.keepTone) Result(ai(SPELL_PROMPT, text, live), "맞춤법 · 말투 그대로 ($aiName)")
+            else Result(ai(SPELL_STRICT_PROMPT, text, live), "맞춤법 · 표준어로 꼼꼼히 ($aiName)")
         }
         val r = TextTools.checkSpelling(text)
         val n = if (r.fixes > 0) "${r.fixes}곳" else "몇 곳"
-        return Result(r.text, "맞춤법 · $n 고쳤어요 (말투까지 살리려면 Gemini)")
+        return Result(r.text, "맞춤법 · $n 고쳤어요 (말투까지 살리려면 AI 엔진)")
     }
 
     fun translate(text: String, target: String, targetName: String): Result {
-        if (geminiOn) {
-            val out = gemini(TRANSLATE_PROMPT.replace("{LANG}", targetName), text)
-            return Result(out, "번역 → $targetName (Gemini)")
+        if (aiOn) {
+            val out = ai(TRANSLATE_PROMPT.replace("{LANG}", targetName), text)
+            return Result(out, "번역 → $targetName ($aiName)")
         }
         val r = TextTools.translate(text, target)
         val from = Langs.name(r.sourceLang)?.let { "$it → " }.orEmpty()
@@ -34,13 +36,23 @@ class TextEngine(context: Context) {
     }
 
     fun polish(text: String): Result {
-        val out = gemini(POLISH_PROMPT, text)
-        return Result(out, "다듬기 (Gemini)")
+        val out = ai(POLISH_PROMPT, text)
+        return Result(out, "다듬기 ($aiName)")
     }
 
-    private fun gemini(system: String, text: String, live: Boolean = false): String {
-        val out = if (live) Gemini.generateLive(prefs.geminiKey, prefs.geminiModel, system, text)
-        else Gemini.generate(prefs.geminiKey, prefs.geminiModel, system, text)
+    private fun ai(system: String, text: String, live: Boolean = false): String {
+        val out = if (prefs.useClaude) {
+            Claude.generate(prefs.claudeKey, prefs.claudeModel, system, text)
+        } else {
+            try {
+                if (live) Gemini.generateLive(prefs.geminiKey, prefs.geminiModel, system, text)
+                else Gemini.generate(prefs.geminiKey, prefs.geminiModel, system, text)
+            } catch (e: java.io.IOException) {
+                // Gemini 가 막혔는데 Claude 키도 넣어 뒀으면 Claude 가 대신
+                if (prefs.claudeKey.isNotBlank()) Claude.generate(prefs.claudeKey, prefs.claudeModel, system, text)
+                else throw e
+            }
+        }
         // 모델이 가끔 붙이는 따옴표·코드블록 제거
         return out.removePrefix("```").removeSuffix("```").trim()
             .let { if (it.length > 1 && it.first() == '"' && it.last() == '"' && !text.trim().startsWith("\"")) it.substring(1, it.length - 1) else it }

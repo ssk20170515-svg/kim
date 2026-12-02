@@ -11,8 +11,8 @@ android {
         applicationId = "com.kim.keyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
     }
 
     signingConfigs {
@@ -32,8 +32,20 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    packaging {
+        resources {
+            // Claude SDK 의존성들이 같은 이름의 라이선스 파일을 가지고 있어서 겹침 방지
+            excludes += setOf(
+                "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*",
+                "META-INF/INDEX.LIST", "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "META-INF/*.version",
+            )
+        }
+    }
 }
 
 dependencies {
+    // Claude (Anthropic 공식 Java SDK)
+    implementation("com.anthropic:anthropic-java:3.3.0")
     testImplementation("junit:junit:4.13.2")
 }

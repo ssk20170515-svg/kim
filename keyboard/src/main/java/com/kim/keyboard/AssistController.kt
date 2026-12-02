@@ -51,8 +51,8 @@ class AssistController(private val context: Context, private val target: Target)
     }
 
     fun polish() {
-        if (!engine.geminiOn) {
-            panel?.showMessage("다듬기는 Gemini 가 필요해요", "맞춤키보드 앱 → Gemini 설정에서 API 키를 넣어 주세요.")
+        if (!engine.aiOn) {
+            panel?.showMessage("다듬기는 AI 엔진이 필요해요", "맞춤키보드 앱 → AI 엔진에서 Gemini 나 Claude 키를 넣어 주세요.")
             target.onPanelChanged()
             return
         }
@@ -90,7 +90,7 @@ class AssistController(private val context: Context, private val target: Target)
         val id = ++requestId
         pendingSnap = null
         pendingResult = null
-        p.showLoading(loading ?: (if (engine.geminiOn) "Gemini 가 번역 중…" else "번역 중…"))
+        p.showLoading(loading ?: (if (engine.aiOn) "AI 가 번역 중…" else "번역 중…"))
         target.onPanelChanged()
         worker.execute {
             val r = runCatching { work(snap) }

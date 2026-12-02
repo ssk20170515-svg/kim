@@ -54,7 +54,7 @@ class LiveFixer(context: Context, private val target: Target, private val listen
             is State.Applied -> if (target.peek() != s.fixed) set(State.Idle)
             else -> {}
         }
-        handler.postDelayed(runCheck, if (engine.geminiOn) 1200L else 800L)
+        handler.postDelayed(runCheck, if (engine.aiOn) 1200L else 800L)
     }
 
     private fun check() {

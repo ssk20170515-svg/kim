@@ -56,7 +56,7 @@ class KeyboardService : InputMethodService(), AssistController.Target, LiveFixer
             EditorInfo.IME_ACTION_DONE -> "완료"
             else -> "⏎"
         }
-        v.setGeminiOn(assist.engine.geminiOn)
+        v.setGeminiOn(assist.engine.aiOn)
         if (!restarting) assist.onClose()
     }
 

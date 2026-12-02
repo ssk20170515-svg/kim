@@ -133,6 +133,9 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
 
     private fun screenWidth() = resources.displayMetrics.widthPixels
 
+    /** 결과 창·실시간 줄 너비: 좁은 화면은 꽉 차게, 폴드 펼친 화면 같은 넓은 화면은 최대 420dp */
+    private fun compactWidth() = minOf(screenWidth() - dp(16), dp(420))
+
     @SuppressLint("ClickableViewAccessibility")
     private fun showBubble(imeMoved: Boolean) {
         val size = dp(46)
@@ -215,28 +218,38 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private fun toggleBox() {
         if (box != null) { removeBox(); return }
         val c = this
+        // 오른쪽에 작게 모아서 (폴드처럼 넓은 화면에서도 화면을 다 덮지 않게)
         val root = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F21E1F22"))
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            gravity = Gravity.END
+            setPadding(0, 0, 0, dp(6))
         }
         val p = ResultPanel(c, assist)
-        root.addView(p, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        p.elevation = dp(4).toFloat()
+        root.addView(p, LinearLayout.LayoutParams(compactWidth(), LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { bottomMargin = dp(6) })
-        val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
-        fun add(v: TextView, w: Float = 1f) = row.addView(v, LinearLayout.LayoutParams(0, dp(40), w).apply { rightMargin = dp(6) })
-        add(Ui.chip(c, "✓ 맞춤법", Ui.func, Ui.green) { assist.spell() })
-        add(Ui.chip(c, "文A 번역", Ui.func) { assist.translate(null) })
-        val pc = Ui.chip(c, "✨ 다듬기", Ui.func, Ui.purple) { assist.polish() }
-        pc.visibility = if (assist.engine.geminiOn) View.VISIBLE else View.GONE
+        val row = LinearLayout(c).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.round(Color.parseColor("#F22B2C30"), dp(22).toFloat())
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            elevation = dp(4).toFloat()
+        }
+        fun add(v: TextView) = row.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(4) })
+        add(Ui.chip(c, "✓ 맞춤법", Ui.func, Ui.green) { assist.spell() }.apply { textSize = 13f })
+        add(Ui.chip(c, "文A 번역", Ui.func) { assist.translate(null) }.apply { textSize = 13f })
+        val pc = Ui.chip(c, "✨ 다듬기", Ui.func, Ui.purple) { assist.polish() }.apply { textSize = 13f }
+        pc.visibility = if (assist.engine.aiOn) View.VISIBLE else View.GONE
         add(pc)
-        row.addView(Ui.chip(c, "✕", Ui.func) { removeBox() }, LinearLayout.LayoutParams(dp(44), dp(40)))
-        root.addView(row)
+        row.addView(Ui.chip(c, "✕", Ui.func) { removeBox() }, LinearLayout.LayoutParams(dp(36), dp(36)))
+        root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         panel = p
         polishChip = pc
         assist.panel = p
-        val lp = overlayParams(WindowManager.LayoutParams.MATCH_PARENT)
+        val lp = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(8)
+        }
         box = root
         boxLp = lp
         lp.y = -10000 // 크기를 잰 뒤 자리 잡기 전까지 화면 밖에
@@ -322,9 +335,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         }
         v.addView(action, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply { leftMargin = dp(6) })
         v.addView(Ui.chip(c, "✕", Ui.func) { live.dismiss() }, LinearLayout.LayoutParams(dp(38), dp(34)).apply { leftMargin = dp(4) })
-        val lp = overlayParams(WindowManager.LayoutParams.MATCH_PARENT).apply {
+        val lp = overlayParams(compactWidth()).apply {
             height = dp(46)
-            x = 0
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(8)
         }
         strip = v; stripText = t; stripAction = action; stripLp = lp
         lp.y = (imeTop - yOffset).coerceAtLeast(0)
