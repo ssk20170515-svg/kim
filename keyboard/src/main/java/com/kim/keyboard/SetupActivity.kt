@@ -5,11 +5,13 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -39,7 +41,7 @@ class SetupActivity : Activity() {
         prefs = Prefs(this)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(44), dp(20), dp(32))
+            setPadding(dp(20), dp(16), dp(20), dp(32))
         }
         box.addView(text("맞춤키보드", 28f, bold = true))
         box.addView(text("키보드 위 버튼으로 맞춤법·번역·다듬기를 바로 해요.", 15f, Ui.sub).pad(bottom = 16))
@@ -143,10 +145,19 @@ class SetupActivity : Activity() {
             """.trimIndent(), 13f, Color.parseColor("#C8CAD0")
         ).apply { setLineSpacing(0f, 1.3f) }.pad(top = 8))
 
-        setContentView(ScrollView(this).apply {
+        val scroll = ScrollView(this).apply {
             setBackgroundColor(bg)
             addView(box)
-        })
+        }
+        // 안드로이드 15 는 화면 끝까지 그려서 상태 표시줄·키보드에 글이 가려짐 → 그만큼 띄우기
+        scroll.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            }
+            insets
+        }
+        setContentView(scroll)
         setEngine(prefs.engine)
         setKeepTone(prefs.keepTone)
     }
@@ -209,7 +220,7 @@ class SetupActivity : Activity() {
             runOnUiThread {
                 r.onSuccess {
                     testStatus.setTextColor(Ui.green)
-                    testStatus.text = "✓ 저장됨. Gemini 가 고친 예시:\n$it"
+                    testStatus.text = "✓ 키 정상! (모델: ${Gemini.lastModel})\n고친 예시: $it"
                 }.onFailure {
                     testStatus.setTextColor(Color.parseColor("#FF6B6B"))
                     testStatus.text = "✕ ${it.message}"
