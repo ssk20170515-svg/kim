@@ -19,6 +19,11 @@ class Prefs(context: Context) {
         get() = sp.getString("gemini_model", DEFAULT_MODEL)?.ifBlank { DEFAULT_MODEL } ?: DEFAULT_MODEL
         set(v) = sp.edit().putString("gemini_model", v.trim()).apply()
 
+    /** 맞춤법: true = 말투 살리기, false = 표준어로 꼼꼼히 */
+    var keepTone: Boolean
+        get() = sp.getBoolean("keep_tone", true)
+        set(v) = sp.edit().putBoolean("keep_tone", v).apply()
+
     val useGemini: Boolean get() = engine == ENGINE_GEMINI && geminiKey.isNotBlank()
 
     /** 떠 있는 버튼 위치: 화면 왼쪽에서 x(px), 키보드 위쪽에서 dy(px) 만큼 위 */

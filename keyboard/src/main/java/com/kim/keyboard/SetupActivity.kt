@@ -28,6 +28,8 @@ class SetupActivity : Activity() {
     private lateinit var keyField: EditText
     private lateinit var modelField: EditText
     private lateinit var testStatus: TextView
+    private lateinit var keepBtn: TextView
+    private lateinit var strictBtn: TextView
 
     private val bg = Color.parseColor("#1E1F22")
     private val card = Color.parseColor("#2B2C30")
@@ -75,7 +77,7 @@ class SetupActivity : Activity() {
         // ---------- Gemini ----------
         val c3 = card("AI 엔진 · Gemini")
         c3.addView(text(
-            "Gemini 를 켜면 대화체에 맞게 고쳐 줘요: 반말·ㅋㅋ 같은 말투는 살리고 맞춤법만 고치고, 번역도 채팅 말투로 자연스럽게. ✨다듬기 버튼도 생겨요.",
+            "Gemini 를 켜면 말투 느낌은 살리고 틀린 글자만 고쳐요 (기본 엔진은 표준어로만 고쳐서 말투가 딱딱해질 수 있어요). 번역도 채팅 말투로, ✨다듬기 버튼도 생겨요.",
             14f, Ui.sub
         ).pad(bottom = 10))
         val seg = LinearLayout(this)
@@ -93,6 +95,14 @@ class SetupActivity : Activity() {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
         })
         geminiBox.addView(text("구글 계정으로 들어가서 ‘Create API key’ → 복사해서 위 칸에 붙여넣기", 12f, Ui.sub).pad(bottom = 8))
+        geminiBox.addView(text("맞춤법 스타일", 14f, bold = true).pad(top = 4))
+        val style = LinearLayout(this)
+        keepBtn = button("말투 살리기 (추천)", Ui.func) { setKeepTone(true) }
+        strictBtn = button("표준어로 꼼꼼히", Ui.func) { setKeepTone(false) }
+        style.addView(keepBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        style.addView(strictBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        geminiBox.addView(style)
+        geminiBox.addView(text("말투 살리기: 낼·넘·걍, ~용·~당, ㅋㅋ·이모지는 그대로 두고 틀린 글자만 고쳐요.\n예) 오늘 넘 피곤햇어용 ㅋㅋ 연락할께~ → 오늘 넘 피곤했어용 ㅋㅋ 연락할게~", 12f, Ui.sub).pad(bottom = 10))
         geminiBox.addView(text("모델 (보통은 그대로 두세요)", 14f, bold = true))
         modelField = field(Prefs.DEFAULT_MODEL, prefs.geminiModel, password = false)
         geminiBox.addView(modelField)
@@ -132,6 +142,13 @@ class SetupActivity : Activity() {
             addView(box)
         })
         setEngine(prefs.engine)
+        setKeepTone(prefs.keepTone)
+    }
+
+    private fun setKeepTone(keep: Boolean) {
+        prefs.keepTone = keep
+        keepBtn.background = Ui.round(if (keep) Ui.accent else Ui.func, dp(12).toFloat())
+        strictBtn.background = Ui.round(if (keep) Ui.func else Ui.accent, dp(12).toFloat())
     }
 
     override fun onResume() {
@@ -177,7 +194,7 @@ class SetupActivity : Activity() {
         val model = prefs.geminiModel
         Thread {
             val r = runCatching {
-                Gemini.generate(key, model, TextEngine.SPELL_PROMPT, "낼 몇시에 만날꺼야? 나 좀 늦을것 같애 ㅠㅠ")
+                Gemini.generate(key, model, if (prefs.keepTone) TextEngine.SPELL_PROMPT else TextEngine.SPELL_STRICT_PROMPT, "오늘 넘 피곤햇어용 ㅋㅋㅋ 낼 연락할께~")
             }
             runOnUiThread {
                 r.onSuccess {

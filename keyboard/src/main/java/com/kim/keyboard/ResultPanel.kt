@@ -3,6 +3,10 @@ package com.kim.keyboard
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.HorizontalScrollView
@@ -94,10 +98,14 @@ class ResultPanel(context: Context, private val listener: Listener) : LinearLayo
         applyBtn.visibility = GONE
     }
 
-    fun showResult(t: String, b: String, canApply: Boolean, langs: List<Pair<String, String>>?, selected: String?) {
+    /** [original] 이 있으면 원문과 달라진 글자를 초록색으로 표시 */
+    fun showResult(
+        t: String, b: String, canApply: Boolean, langs: List<Pair<String, String>>?, selected: String?,
+        original: String? = null,
+    ) {
         visibility = VISIBLE
         title.text = t
-        body.text = b
+        body.text = if (original == null) b else highlight(original, b)
         body.visibility = VISIBLE
         progress.visibility = GONE
         copyBtn.visibility = VISIBLE
@@ -116,6 +124,16 @@ class ResultPanel(context: Context, private val listener: Listener) : LinearLayo
     }
 
     fun hide() { visibility = GONE }
+
+    private fun highlight(old: String, new: String): CharSequence {
+        val ss = SpannableString(new)
+        for (r in Diff.changed(old, new)) {
+            // 띄어쓰기를 고친 곳도 보이도록 배경색까지 칠함
+            ss.setSpan(BackgroundColorSpan(Color.parseColor("#553DDC84")), r.first, r.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            ss.setSpan(ForegroundColorSpan(Ui.green), r.first, r.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return ss
+    }
 
     private fun dp(v: Int) = Ui.dp(context, v)
 }

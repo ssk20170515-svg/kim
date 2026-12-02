@@ -37,7 +37,7 @@ class AssistController(private val context: Context, private val target: Target)
     fun spell() = run("맞춤법 검사 중…", null) { snap ->
         val r = engine.spell(snap.text)
         if (r.text == snap.text) Out.Message("✓ 맞춤법 오류가 없어요", snap.text)
-        else Out.Show(r.title, r.text, null, null)
+        else Out.Show(r.title, r.text, null, null, original = snap.text)
     }
 
     fun translate(targetLang: String?, again: Boolean = false) {
@@ -58,13 +58,16 @@ class AssistController(private val context: Context, private val target: Target)
         }
         run("다듬는 중…", null) { snap ->
             val r = engine.polish(snap.text)
-            Out.Show(r.title, r.text, null, null)
+            Out.Show(r.title, r.text, null, null, original = snap.text)
         }
     }
 
     private sealed class Out {
         class Message(val title: String, val body: String) : Out()
-        class Show(val title: String, val body: String, val langs: List<Pair<String, String>>?, val selected: String?) : Out()
+        class Show(
+            val title: String, val body: String, val langs: List<Pair<String, String>>?, val selected: String?,
+            val original: String? = null,
+        ) : Out()
     }
 
     private fun run(loading: String?, reuse: Snapshot?, work: (Snapshot) -> Out) {
@@ -100,7 +103,7 @@ class AssistController(private val context: Context, private val target: Target)
                         is Out.Show -> {
                             pendingSnap = snap
                             pendingResult = out.body
-                            panel.showResult(out.title, out.body, out.body != snap.text, out.langs, out.selected)
+                            panel.showResult(out.title, out.body, out.body != snap.text, out.langs, out.selected, out.original)
                         }
                     }
                 }.onFailure { e ->
