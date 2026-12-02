@@ -65,7 +65,13 @@ class SetupActivity : Activity() {
 
         // ---------- 방법 2: 맞춤키보드 자체 ----------
         val c2 = card("방법 2 · 맞춤키보드로 바꿔 쓰기")
-        c2.addView(text("두벌식 한글 키보드 자체에 버튼 막대가 붙어 있어요.", 14f, Ui.sub).pad(bottom = 10))
+        c2.addView(text("두벌식 한글 키보드 자체에 버튼 막대가 붙어 있어요.", 14f, Ui.sub).pad(bottom = 6))
+        c2.addView(text(
+            "삼성 갤럭시: 설정 → 일반 → 키보드 목록 및 기본값 → ‘맞춤키보드’ 스위치 켜기\n" +
+                "(“입력하는 모든 텍스트를 수집할 수 있습니다” 경고는 안드로이드가 모든 키보드에 띄우는 문구예요 → 확인)\n" +
+                "그다음 2번을 눌러 기본 키보드를 맞춤키보드로 고르세요.",
+            13f, Color.parseColor("#C8CAD0")
+        ).pad(bottom = 10))
         c2.addView(button("1. 설정에서 맞춤키보드 켜기") { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) })
         c2.addView(button("2. 맞춤키보드로 바꾸기") {
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
@@ -169,10 +175,14 @@ class SetupActivity : Activity() {
         val enabled = imm.enabledInputMethodList.any { it.packageName == packageName }
         val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
             ?.startsWith("$packageName/") == true
+        // 휴대폰이 이 키보드를 알아봤는지 (켜기 전이라도 설치된 키보드 목록에 있어야 함)
+        val registered = imm.inputMethodList.any { it.packageName == packageName }
+        kbStatus.setTextColor(if (registered) Ui.green else Color.parseColor("#FF6B6B"))
         kbStatus.text = when {
             current -> "✓ 지금 맞춤키보드를 쓰는 중이에요."
             enabled -> "✓ 켜졌어요. 2번을 눌러 맞춤키보드를 고르세요."
-            else -> ""
+            registered -> "휴대폰이 맞춤키보드를 찾았어요 ✓ 아직 꺼져 있어요 → 1번을 눌러 ‘맞춤키보드’ 스위치를 켜세요."
+            else -> "⚠ 휴대폰이 아직 맞춤키보드를 못 찾았어요. 휴대폰을 껐다 켠 뒤 이 화면을 다시 열어 주세요."
         }
     }
 
