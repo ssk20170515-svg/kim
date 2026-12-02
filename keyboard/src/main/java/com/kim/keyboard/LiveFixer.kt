@@ -37,7 +37,6 @@ class LiveFixer(context: Context, private val target: Target, private val listen
     private var gen = 0
     private var lastChecked: String? = null
     private val ignored = LinkedHashSet<String>()
-    private var pausedUntil = 0L
 
     private val runCheck = Runnable { check() }
     private val clearApplied = Runnable { if (state is State.Applied) set(State.Idle) }
@@ -59,7 +58,6 @@ class LiveFixer(context: Context, private val target: Target, private val listen
     }
 
     private fun check() {
-        if (System.currentTimeMillis() < pausedUntil) return
         if (target.isSensitive()) return
         val text = target.peek() ?: return
         val trimmed = text.trim()
@@ -70,7 +68,7 @@ class LiveFixer(context: Context, private val target: Target, private val listen
         val myGen = gen
         set(State.Checking(text))
         worker.execute {
-            val r = runCatching { engine.spell(text).text }
+            val r = runCatching { engine.spell(text, live = true).text }
             handler.post {
                 if (myGen != gen) return@post // 그 사이 또 썼으면 버림 (새 검사가 예약돼 있음)
                 r.onSuccess { fixed ->
@@ -83,12 +81,11 @@ class LiveFixer(context: Context, private val target: Target, private val listen
                     }
                 }.onFailure { e ->
                     lastChecked = null
-                    val m = e.message.orEmpty()
-                    if (m.contains("429") || m.contains("503") || m.contains("붐벼")) {
-                        pausedUntil = System.currentTimeMillis() + 60_000
-                        set(State.Paused("서버가 붐벼서 1분 쉬었다 다시 검사해요"))
-                    } else {
-                        set(State.Idle)
+                    set(State.Idle)
+                    // 모든 모델이 잠깐 한도에 닿음 → 알림 없이, 자리가 나면 조용히 다시 검사
+                    if (e is Gemini.Busy) {
+                        handler.removeCallbacks(runCheck)
+                        handler.postDelayed(runCheck, e.waitMs)
                     }
                 }
             }

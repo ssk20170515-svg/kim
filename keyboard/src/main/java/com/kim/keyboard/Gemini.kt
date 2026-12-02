@@ -44,6 +44,72 @@ object Gemini {
         throw lastError ?: IOException("Gemini 가 응답하지 않아요")
     }
 
+    // ================= 실시간 맞춤법용: 여러 모델에 번갈아 보내기 =================
+    // 무료 Gemini 는 "모델마다" 1분 사용 횟수를 따로 센다 → 돌려 쓰면 쉬는 일이 거의 없음
+
+    private val LIVE_MODELS = listOf(
+        "gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite",
+        "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash",
+    )
+    /** 한 모델에 1분 동안 보낼 최대 횟수 (무료 한도보다 넉넉히 낮게) */
+    private const val PER_MODEL_PER_MIN = 8
+
+    private val sent = HashMap<String, ArrayDeque<Long>>()   // 모델 → 최근 1분 보낸 시각들
+    private val coolUntil = HashMap<String, Long>()          // 모델 → 이 시각까지 쉬기 (한도 넘김·서버 붐빔)
+    private val dead = HashSet<String>()                     // 없는 모델 (404)
+    private var rr = 0
+
+    /** 모든 모델이 한도에 닿았을 때. [waitMs] 뒤에 다시 하면 됨 */
+    class Busy(val waitMs: Long) : IOException("잠시 후 다시 검사해요")
+
+    @Synchronized private fun pickModel(first: String, now: Long): String? {
+        val list = (listOf(first) + LIVE_MODELS).distinct().filter { it !in dead }
+        for (k in list.indices) {
+            val m = list[(rr + k) % list.size]
+            if ((coolUntil[m] ?: 0L) > now) continue
+            val q = sent.getOrPut(m) { ArrayDeque() }
+            while (q.isNotEmpty() && now - q.first() > 60_000) q.removeFirst()
+            if (q.size >= PER_MODEL_PER_MIN) continue
+            q.addLast(now)
+            rr = (rr + k + 1) % list.size
+            return m
+        }
+        return null
+    }
+
+    @Synchronized private fun soonestFree(first: String, now: Long): Long {
+        val list = (listOf(first) + LIVE_MODELS).distinct().filter { it !in dead }
+        var best = 60_000L
+        for (m in list) {
+            val cool = (coolUntil[m] ?: 0L) - now
+            val q = sent[m]
+            val slot = if (q != null && q.size >= PER_MODEL_PER_MIN) 60_000 - (now - q.first()) else 0L
+            best = minOf(best, maxOf(cool, slot, 0L))
+        }
+        return best.coerceAtLeast(1000L)
+    }
+
+    /** 실시간 검사: 모델을 돌려 가며, 한도에 닿은 모델은 건너뜀. 다 막히면 [Busy]. */
+    fun generateLive(apiKey: String, firstModel: String, system: String, text: String): String {
+        repeat(6) {
+            val now = System.currentTimeMillis()
+            val m = pickModel(firstModel, now) ?: throw Busy(soonestFree(firstModel, now))
+            try {
+                val out = generateOnce(apiKey, m, system, text)
+                lastModel = m
+                return out
+            } catch (e: HttpError) {
+                when (e.code) {
+                    400, 401, 403 -> throw e
+                    404 -> synchronized(this) { dead += m }
+                    429 -> synchronized(this) { coolUntil[m] = now + 60_000 }
+                    else -> synchronized(this) { coolUntil[m] = now + 15_000 } // 503 등: 잠깐만 쉬기
+                }
+            }
+        }
+        throw Busy(soonestFree(firstModel, System.currentTimeMillis()))
+    }
+
     private fun generateOnce(apiKey: String, model: String, system: String, text: String): String {
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))

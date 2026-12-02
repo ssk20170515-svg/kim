@@ -12,10 +12,11 @@ class TextEngine(context: Context) {
     val geminiOn: Boolean get() = prefs.useGemini
     val maxLength: Int get() = if (geminiOn) 4000 else TextTools.MAX_SPELL
 
-    fun spell(text: String): Result {
+    /** [live] = 실시간 검사 (여러 모델에 번갈아 보내서 한도에 안 걸리게) */
+    fun spell(text: String, live: Boolean = false): Result {
         if (geminiOn) {
-            return if (prefs.keepTone) Result(gemini(SPELL_PROMPT, text), "맞춤법 · 말투 그대로 (Gemini)")
-            else Result(gemini(SPELL_STRICT_PROMPT, text), "맞춤법 · 표준어로 꼼꼼히 (Gemini)")
+            return if (prefs.keepTone) Result(gemini(SPELL_PROMPT, text, live), "맞춤법 · 말투 그대로 (Gemini)")
+            else Result(gemini(SPELL_STRICT_PROMPT, text, live), "맞춤법 · 표준어로 꼼꼼히 (Gemini)")
         }
         val r = TextTools.checkSpelling(text)
         val n = if (r.fixes > 0) "${r.fixes}곳" else "몇 곳"
@@ -37,8 +38,9 @@ class TextEngine(context: Context) {
         return Result(out, "다듬기 (Gemini)")
     }
 
-    private fun gemini(system: String, text: String): String {
-        val out = Gemini.generate(prefs.geminiKey, prefs.geminiModel, system, text)
+    private fun gemini(system: String, text: String, live: Boolean = false): String {
+        val out = if (live) Gemini.generateLive(prefs.geminiKey, prefs.geminiModel, system, text)
+        else Gemini.generate(prefs.geminiKey, prefs.geminiModel, system, text)
         // 모델이 가끔 붙이는 따옴표·코드블록 제거
         return out.removePrefix("```").removeSuffix("```").trim()
             .let { if (it.length > 1 && it.first() == '"' && it.last() == '"' && !text.trim().startsWith("\"")) it.substring(1, it.length - 1) else it }
