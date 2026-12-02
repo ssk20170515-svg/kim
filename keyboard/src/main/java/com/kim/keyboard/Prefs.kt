@@ -34,6 +34,21 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("auto_apply", true)
         set(v) = sp.edit().putBoolean("auto_apply", v).apply()
 
+    /** 폰 안 AI(Gemini Nano)가 되는 폰이면 맞춤법은 그걸 먼저 씀 (무료·무제한) */
+    var useOnDevice: Boolean
+        get() = sp.getBoolean("on_device", true)
+        set(v) = sp.edit().putBoolean("on_device", v).apply()
+
+    /** 키보드 위 버튼: true = 버튼 줄이 늘 보임, false = 작은 ✓ 동그라미 */
+    var alwaysBar: Boolean
+        get() = sp.getBoolean("always_bar", true)
+        set(v) = sp.edit().putBoolean("always_bar", v).apply()
+
+    /** 버튼 줄 위치: 화면 오른쪽 끝에서 떨어진 거리(px) */
+    var barRight: Int
+        get() = sp.getInt("bar_right", -1)
+        set(v) = sp.edit().putInt("bar_right", v).apply()
+
     val useGemini: Boolean get() = engine == ENGINE_GEMINI && geminiKey.isNotBlank()
 
     var claudeKey: String

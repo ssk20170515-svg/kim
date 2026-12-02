@@ -27,8 +27,10 @@ import android.widget.TextView
 import kotlin.math.abs
 
 /**
- * 삼성 키보드(또는 다른 아무 키보드) 위에 떠 있는 ✓ 버튼.
- * 키보드가 올라오면 버튼을 보여 주고, 누르면 맞춤법·번역·다듬기 창을 키보드 바로 위에 띄운다.
+ * 삼성 키보드(또는 다른 아무 키보드) 위에 떠 있는 버튼.
+ * 기본: 키보드 맨 윗줄 오른쪽에 [✓ 맞춤법][文A 번역][✨ 다듬기] 줄이 늘 보임 (채팅 입력칸을 가리지 않게).
+ * 설정에서 바꾸면 예전처럼 작은 ✓ 동그라미 하나만.
+ * 누르면 맞춤법·번역·다듬기 창을 키보드 바로 위에 띄운다.
  * 입력창의 글은 접근성 기능으로 읽고 바꾼다.
  */
 class OverlayService : AccessibilityService(), AssistController.Target, LiveFixer.Target {
@@ -49,6 +51,9 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private var boxLp: WindowManager.LayoutParams? = null
     private var panel: ResultPanel? = null
     private var polishChip: TextView? = null
+    private var bar: LinearLayout? = null
+    private var barLp: WindowManager.LayoutParams? = null
+    private var barPolish: TextView? = null
 
     /** 키보드 창의 위쪽 끝 (화면 좌표). -1 이면 키보드 없음 */
     private var imeTop = -1
@@ -110,7 +115,8 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         if (r.height() < dp(80)) { imeTop = -1; removeAll(); return }
         val changed = r.top != imeTop
         imeTop = r.top
-        showBubble(changed)
+        if (prefs.alwaysBar) { removeBubble(); showBar(changed) }
+        else { removeBar(); showBubble(changed) }
         if (box != null) placeBox()
         if (strip != null) placeStrip()
     }
@@ -155,7 +161,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
             lp.x = prefs.bubbleX.takeIf { it >= 0 } ?: (screenWidth() - size - dp(6))
             lp.y = bubbleY(size)
             wm.addView(b, lp)
-            b.post { calibrate(b, lp) }
+            b.post { calibrate(b, lp) { bubbleY(size) } }
         } else if (imeMoved) {
             lp.y = bubbleY(size)
             runCatching { wm.updateViewLayout(b, lp) }
@@ -169,17 +175,98 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     }
 
     /** 실제로 그려진 위치를 재서 y 보정값을 구한다 (기기마다 기준점이 달라서). */
-    private fun calibrate(v: View, lp: WindowManager.LayoutParams) {
-        if (calibrated) return
+    private fun calibrate(v: View, lp: WindowManager.LayoutParams, y: () -> Int) {
+        if (calibrated || !v.isAttachedToWindow) return
         val loc = IntArray(2)
         v.getLocationOnScreen(loc)
         val off = loc[1] - lp.y
         calibrated = true
         if (off != 0 && abs(off) < dp(200)) {
             yOffset = off
-            lp.y = bubbleY(dp(46))
+            lp.y = y()
             runCatching { wm.updateViewLayout(v, lp) }
         }
+    }
+
+    private fun removeBubble() {
+        bubble?.let { runCatching { wm.removeViewImmediate(it) } }
+        bubble = null; bubbleLp = null
+    }
+
+    // ================= 늘 보이는 버튼 줄 (키보드 맨 윗줄 오른쪽에 겹쳐서) =================
+
+    private fun barY() = (imeTop - yOffset + dp(5)).coerceAtLeast(0)
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showBar(imeMoved: Boolean) {
+        val existing = bar
+        if (existing != null) {
+            barPolish?.visibility = if (assist.engine.aiOn) View.VISIBLE else View.GONE
+            val lp = barLp ?: return
+            if (imeMoved || lp.y != barY()) { lp.y = barY(); runCatching { wm.updateViewLayout(existing, lp) } }
+            return
+        }
+        val c = this
+        val h = dp(34)
+        val row = LinearLayout(c).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.round(Color.parseColor("#F22B2C30"), dp(17).toFloat())
+            setPadding(dp(2), dp(2), dp(3), dp(2))
+            elevation = dp(3).toFloat()
+        }
+        // 손잡이: 끌어서 좌우로 옮기기
+        val handle = TextView(c).apply {
+            text = "⋮"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Ui.sub)
+        }
+        row.addView(handle, LinearLayout.LayoutParams(dp(20), h - dp(4)))
+        fun chip(label: String, color: Int, action: () -> Unit) =
+            Ui.chip(c, label, Ui.func, color) { openPanel(); action(); onPanelChanged() }.apply {
+                textSize = 12.5f
+                setPadding(dp(9), 0, dp(9), 0)
+            }
+        fun add(v: TextView) = row.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, h - dp(4)).apply { leftMargin = dp(3) })
+        add(chip("✓ 맞춤법", Ui.green) { assist.spell() })
+        add(chip("文A 번역", Color.WHITE) { assist.translate(null) })
+        val pc = chip("✨ 다듬기", Ui.purple) { assist.polish() }
+        pc.visibility = if (assist.engine.aiOn) View.VISIBLE else View.GONE
+        add(pc)
+
+        val lp = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT).apply {
+            height = h
+            gravity = Gravity.TOP or Gravity.END
+            x = prefs.barRight.takeIf { it >= 0 } ?: dp(56)
+        }
+        lp.y = barY()
+        var downX = 0f; var startX = 0
+        handle.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = e.rawX; startX = lp.x }
+                MotionEvent.ACTION_MOVE -> {
+                    // 오른쪽 기준이라 손가락을 오른쪽으로 끌면 x 가 줄어듦
+                    lp.x = (startX - (e.rawX - downX)).toInt().coerceIn(0, (screenWidth() - row.width).coerceAtLeast(0))
+                    runCatching { wm.updateViewLayout(row, lp) }
+                }
+                MotionEvent.ACTION_UP -> prefs.barRight = lp.x
+            }
+            true
+        }
+        bar = row; barLp = lp; barPolish = pc
+        wm.addView(row, lp)
+        row.post { calibrate(row, lp) { barY() } }
+        if (strip != null) row.visibility = View.GONE
+    }
+
+    private fun removeBar() {
+        bar?.let { runCatching { wm.removeViewImmediate(it) } }
+        bar = null; barLp = null; barPolish = null
+    }
+
+    /** 버튼 줄에서 누르면: 결과 창만 (버튼 줄은 이미 보이니까) */
+    private fun openPanel() {
+        if (box == null) toggleBox(withButtons = false)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -205,7 +292,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
                         prefs.bubbleX = lp.x
                         prefs.bubbleDy = (imeTop - (lp.y + yOffset) - v.height).coerceAtLeast(0)
                     } else {
-                        toggleBox()
+                        toggleBox(withButtons = true)
                     }
                 }
             }
@@ -215,7 +302,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
 
     // ================= 버튼을 누르면 나오는 창 =================
 
-    private fun toggleBox() {
+    private fun toggleBox(withButtons: Boolean) {
         if (box != null) { removeBox(); return }
         val c = this
         // 오른쪽에 작게 모아서 (폴드처럼 넓은 화면에서도 화면을 다 덮지 않게)
@@ -241,7 +328,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         pc.visibility = if (assist.engine.aiOn) View.VISIBLE else View.GONE
         add(pc)
         row.addView(Ui.chip(c, "✕", Ui.func) { removeBox() }, LinearLayout.LayoutParams(dp(36), dp(36)))
-        root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        if (withButtons) root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         panel = p
         polishChip = pc
@@ -257,7 +344,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         root.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) placeBox()
         }
-        bubble?.visibility = View.GONE
+        if (withButtons) bubble?.visibility = View.GONE
     }
 
     /** 창의 아래쪽이 키보드 위쪽에 딱 붙게 */
@@ -280,12 +367,15 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         removeBox()
         if (::live.isInitialized && live.state !is LiveFixer.State.Idle) live.reset()
         removeStrip()
-        bubble?.let { runCatching { wm.removeViewImmediate(it) } }
-        bubble = null; bubbleLp = null
+        removeBubble()
+        removeBar()
     }
 
     override fun onPanelChanged() {
-        handler.post { placeBox() }
+        handler.post {
+            // 버튼 줄 모드에서 결과 창을 닫으면 창을 통째로 치움
+            if (bar != null && box != null && panel?.isShowing != true) removeBox() else placeBox()
+        }
     }
 
     // ================= 실시간 맞춤법 줄 (키보드 맨 위에 겹쳐서) =================
@@ -308,6 +398,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
             else -> {}
         }
         v.visibility = View.VISIBLE
+        bar?.visibility = View.GONE // 같은 자리라서 잠깐 숨김
         placeStrip()
     }
 
@@ -357,6 +448,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private fun removeStrip() {
         strip?.let { runCatching { wm.removeViewImmediate(it) } }
         strip = null; stripText = null; stripAction = null; stripLp = null
+        bar?.visibility = View.VISIBLE
     }
 
     private fun highlight(old: String, new: String): CharSequence {

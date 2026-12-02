@@ -11,8 +11,8 @@ android {
         applicationId = "com.kim.keyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.7"
+        versionCode = 9
+        versionName = "1.8"
     }
 
     signingConfigs {
@@ -47,5 +47,7 @@ android {
 dependencies {
     // Claude (Anthropic 공식 Java SDK)
     implementation("com.anthropic:anthropic-java:3.3.0")
+    // 폰 안 무료 AI (Gemini Nano) 맞춤법
+    implementation("com.google.mlkit:genai-proofreading:1.0.0-beta1")
     testImplementation("junit:junit:4.13.2")
 }

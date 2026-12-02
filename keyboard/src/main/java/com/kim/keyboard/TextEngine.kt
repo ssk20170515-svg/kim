@@ -5,6 +5,7 @@ import android.content.Context
 /** 설정에 따라 공개 주소(네이버·구글) 또는 Gemini 로 맞춤법·번역·다듬기. */
 class TextEngine(context: Context) {
 
+    private val ctx = context.applicationContext
     private val prefs = Prefs(context)
 
     data class Result(val text: String, val title: String)
@@ -16,6 +17,14 @@ class TextEngine(context: Context) {
 
     /** [live] = 실시간 검사 (여러 모델에 번갈아 보내서 한도에 안 걸리게) */
     fun spell(text: String, live: Boolean = false): Result {
+        // 1순위: 폰 안 AI (되는 폰이면 무료·무제한·인터넷 없이)
+        if (prefs.useOnDevice && OnDevice.ready(ctx)) {
+            try {
+                return Result(OnDevice.proofread(ctx, text), "맞춤법 (폰 안 AI · 무료)")
+            } catch (e: java.io.IOException) {
+                // 안 되면 아래 엔진으로
+            }
+        }
         if (aiOn) {
             return if (prefs.keepTone) Result(ai(SPELL_PROMPT, text, live), "맞춤법 · 말투 그대로 ($aiName)")
             else Result(ai(SPELL_STRICT_PROMPT, text, live), "맞춤법 · 표준어로 꼼꼼히 ($aiName)")

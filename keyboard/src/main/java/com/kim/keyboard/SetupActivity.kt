@@ -42,6 +42,11 @@ class SetupActivity : Activity() {
     private lateinit var autoBtn: TextView
     private lateinit var tapBtn: TextView
     private lateinit var strictBtn: TextView
+    private lateinit var barBtn: TextView
+    private lateinit var bubbleBtn: TextView
+    private lateinit var ndOnBtn: TextView
+    private lateinit var ndOffBtn: TextView
+    private lateinit var ndStatus: TextView
 
     private val bg = Color.parseColor("#1E1F22")
     private val card = Color.parseColor("#2B2C30")
@@ -74,9 +79,23 @@ class SetupActivity : Activity() {
         c0.addView(text("바로 고치기: 멈추면 자동으로 바뀜 (되돌리기 가능)\n눌러서 고치기: 고친 글을 보여 주고, 눌러야 바뀜\n· Gemini 를 켜면 말투(ㅋㅋ, ~용, 반말)는 그대로 두고 고쳐요.", 12f, Ui.sub))
         box.addView(c0)
 
+        // ---------- 폰 안 무료 AI ----------
+        val cN = card("폰 안 무료 AI (Gemini Nano)")
+        cN.addView(text("폰에 들어 있는 AI 로 맞춤법을 고쳐요. 인터넷·API 키·횟수 제한 없이 무료예요. 되는 폰이면 맞춤법은 이걸 먼저 쓰고, 안 되는 폰이면 아래 AI 엔진을 써요.", 14f, Ui.sub).pad(bottom = 10))
+        val ndRow = LinearLayout(this)
+        ndOnBtn = button("쓰기", Ui.func) { setOnDevice(true) }
+        ndOffBtn = button("안 쓰기", Ui.func) { setOnDevice(false) }
+        ndRow.addView(ndOnBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        ndRow.addView(ndOffBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        cN.addView(ndRow)
+        ndStatus = text("", 13f, Ui.sub).pad(top = 4)
+        cN.addView(ndStatus)
+        cN.addView(text("· 말투(ㅋㅋ, ~용)까지 살리는 건 Gemini·Claude 가 더 잘해요. 그쪽이 좋으면 ‘안 쓰기’를 누르세요.", 12f, Ui.sub).pad(top = 4))
+        box.addView(cN)
+
         // ---------- 방법 1: 삼성 키보드 위에 ----------
         val c1 = card("방법 1 · 삼성 키보드 그대로 쓰기 (추천)")
-        c1.addView(text("지금 쓰는 삼성 키보드가 올라오면 그 위에 작은 ✓ 버튼이 떠요. 버튼은 끌어서 원하는 곳으로 옮길 수 있어요.", 14f, Ui.sub).pad(bottom = 10))
+        c1.addView(text("지금 쓰는 삼성 키보드가 올라오면 맨 윗줄에 [✓ 맞춤법][文A 번역] 버튼이 떠요.", 14f, Ui.sub).pad(bottom = 10))
         c1.addView(button("접근성에서 ‘맞춤키보드 버튼’ 켜기") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
@@ -89,6 +108,14 @@ class SetupActivity : Activity() {
         c1.addView(button("앱 정보 열기 (제한된 설정 허용)", Ui.func) {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         })
+        c1.addView(text("버튼 모양", 14f, bold = true).pad(top = 4))
+        val shapeRow = LinearLayout(this)
+        barBtn = button("버튼 줄 늘 보이기", Ui.func) { setBar(true) }
+        bubbleBtn = button("작은 ✓ 동그라미", Ui.func) { setBar(false) }
+        shapeRow.addView(barBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        shapeRow.addView(bubbleBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        c1.addView(shapeRow)
+        c1.addView(text("버튼 줄은 삼성 키보드 맨 윗줄 오른쪽에 겹쳐 떠요 (채팅 입력칸을 안 가려요). 왼쪽 ⋮ 를 끌면 좌우로 옮겨져요.", 12f, Ui.sub))
         overlayStatus = text("", 14f, Ui.green)
         c1.addView(overlayStatus)
         box.addView(c1)
@@ -222,6 +249,9 @@ class SetupActivity : Activity() {
         setKeepTone(prefs.keepTone)
         setClaudeModel(prefs.claudeModel)
         setLive(prefs.liveFix, prefs.autoApply)
+        setBar(prefs.alwaysBar)
+        setOnDevice(prefs.useOnDevice)
+        if (!prefs.useOnDevice) ndStatus.text = ""
     }
 
     private fun setLive(on: Boolean, auto: Boolean) {
@@ -232,6 +262,36 @@ class SetupActivity : Activity() {
         paint(autoBtn, auto); paint(tapBtn, !auto)
         autoBtn.alpha = if (on) 1f else 0.4f
         tapBtn.alpha = if (on) 1f else 0.4f
+    }
+
+    private fun setBar(on: Boolean) {
+        prefs.alwaysBar = on
+        barBtn.background = Ui.round(if (on) Ui.accent else Ui.func, dp(12).toFloat())
+        bubbleBtn.background = Ui.round(if (on) Ui.func else Ui.accent, dp(12).toFloat())
+    }
+
+    private fun setOnDevice(on: Boolean) {
+        prefs.useOnDevice = on
+        ndOnBtn.background = Ui.round(if (on) Ui.accent else Ui.func, dp(12).toFloat())
+        ndOffBtn.background = Ui.round(if (on) Ui.func else Ui.accent, dp(12).toFloat())
+        if (on) checkOnDevice()
+    }
+
+    private fun checkOnDevice() {
+        ndStatus.setTextColor(Ui.sub)
+        ndStatus.text = "이 폰에서 되는지 확인 중…"
+        Thread {
+            val st = OnDevice.check(this)
+            runOnUiThread {
+                ndStatus.setTextColor(if (st == OnDevice.Status.UNAVAILABLE) Color.parseColor("#FF8A80") else Ui.green)
+                ndStatus.text = when (st) {
+                    OnDevice.Status.AVAILABLE -> "✓ 이 폰에서 돼요! 맞춤법은 폰 안 AI 로 무료로 고쳐요."
+                    OnDevice.Status.DOWNLOADING, OnDevice.Status.DOWNLOADABLE ->
+                        "⬇ AI 모델을 내려받는 중이에요 (와이파이 권장). 끝나면 자동으로 써요. 그동안은 다른 엔진을 써요."
+                    else -> "이 폰에서는 아직 안 돼요 (Google AICore 미지원). 아래 AI 엔진을 써요."
+                }
+            }
+        }.start()
     }
 
     private fun setKeepTone(keep: Boolean) {
