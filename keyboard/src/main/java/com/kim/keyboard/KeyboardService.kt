@@ -7,17 +7,20 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 
-class KeyboardService : InputMethodService(), AssistController.Target {
+class KeyboardService : InputMethodService(), AssistController.Target, LiveFixer.Target {
 
     private val composer = HangulComposer()
     private var kv: KeyboardView? = null
     private var sensitive = false
     lateinit var assist: AssistController
         private set
+    lateinit var live: LiveFixer
+        private set
 
     override fun onCreate() {
         super.onCreate()
         assist = AssistController(this, this)
+        live = LiveFixer(this, this) { updatePreview() }
     }
 
     override fun onCreateInputView(): View = KeyboardView(this, this).also { kv = it; assist.panel = it.panel }
@@ -25,6 +28,7 @@ class KeyboardService : InputMethodService(), AssistController.Target {
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         composer.reset()
+        live.reset()
         updatePreview()
         val v = kv ?: return
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
@@ -60,6 +64,7 @@ class KeyboardService : InputMethodService(), AssistController.Target {
         super.onFinishInputView(finishingInput)
         currentInputConnection?.finishComposingText()
         composer.reset()
+        live.reset()
         updatePreview()
     }
 
@@ -80,6 +85,7 @@ class KeyboardService : InputMethodService(), AssistController.Target {
 
     override fun onDestroy() {
         assist.shutdown()
+        live.shutdown()
         super.onDestroy()
     }
 
@@ -98,6 +104,7 @@ class KeyboardService : InputMethodService(), AssistController.Target {
             ic.commitText(s, 1)
         }
         ic.endBatchEdit()
+        live.onTextChanged()
         updatePreview()
     }
 
@@ -111,11 +118,13 @@ class KeyboardService : InputMethodService(), AssistController.Target {
         } else {
             sendDownUpKeyEvents(android.view.KeyEvent.KEYCODE_DEL)
         }
+        live.onTextChanged()
         updatePreview()
     }
 
     fun onEnter() {
         currentInputConnection?.let { finishComposing(it) }
+        live.reset()
         updatePreview()
         sendKeyChar('\n') // 검색·전송 같은 동작이 있으면 그것을, 없으면 줄바꿈
     }
@@ -132,7 +141,8 @@ class KeyboardService : InputMethodService(), AssistController.Target {
     }
 
     private fun updatePreview() {
-        kv?.setPreview(composer.composing)
+        if (!::live.isInitialized) return
+        kv?.showLive(live.state, peek().orEmpty())
     }
 
     // ================= 맞춤법 · 번역: 글 읽고 바꾸기 =================
@@ -172,6 +182,38 @@ class KeyboardService : InputMethodService(), AssistController.Target {
     }
 
     override fun isSensitive() = sensitive
+
+    // ================= 실시간 맞춤법 =================
+
+    override fun peek(): String? {
+        val ic = currentInputConnection ?: return null
+        val before = ic.getTextBeforeCursor(MAX_GRAB, 0)?.toString() ?: return null
+        val after = ic.getTextAfterCursor(MAX_GRAB, 0)?.toString().orEmpty()
+        return before + after
+    }
+
+    override fun replaceWhole(old: String, new: String): Boolean {
+        val ic = currentInputConnection ?: return false
+        val wasComposing = composer.isComposing
+        ic.beginBatchEdit()
+        try {
+            val before = ic.getTextBeforeCursor(MAX_GRAB, 0)?.toString().orEmpty()
+            val after = ic.getTextAfterCursor(MAX_GRAB, 0)?.toString().orEmpty()
+            if (before + after != old) return false
+            ic.finishComposingText()
+            composer.reset()
+            ic.deleteSurroundingText(before.length, after.length)
+            ic.commitText(new, 1)
+            // 쓰던 글자를 이어서 조합할 수 있게 (가 → 고친 뒤에도 ㄴ 을 치면 간)
+            if (wasComposing && after.isEmpty() && new.isNotEmpty() && composer.load(new.last())) {
+                ic.setComposingRegion(new.length - 1, new.length)
+            }
+            return true
+        } finally {
+            ic.endBatchEdit()
+            updatePreview()
+        }
+    }
 
     companion object {
         private const val MAX_GRAB = 5000

@@ -5,7 +5,12 @@ import android.content.Context
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableString
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -39,7 +44,8 @@ class KeyboardView(context: Context, private val ime: KeyboardService) : LinearL
     private val textColor = Color.WHITE
 
     val panel: ResultPanel = ResultPanel(context, ime.assist)
-    private val preview = TextView(context)
+    private val live = TextView(context)
+    private var liveState: LiveFixer.State = LiveFixer.State.Idle
     private val polishChip: TextView
     private val keysBox = LinearLayout(context)
 
@@ -54,22 +60,24 @@ class KeyboardView(context: Context, private val ime: KeyboardService) : LinearL
             setMargins(dp(2), 0, dp(2), dp(4))
         })
 
-        // 도구 막대: [조합 중인 글자] [✓맞춤법] [文A번역] [✨다듬기] [⌄]
+        // 도구 막대: [실시간 줄: 내가 쓴 글 / 고친 글] [✓] [文A] [✨] [⌄]
         val toolbar = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        preview.setTextColor(Color.parseColor("#FF6B6B"))
-        preview.textSize = 16f
-        preview.isSingleLine = true
-        preview.ellipsize = TextUtils.TruncateAt.START
-        preview.setPadding(dp(8), 0, dp(4), 0)
-        toolbar.addView(preview, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        fun tool(v: TextView) = toolbar.addView(v, LayoutParams(LayoutParams.WRAP_CONTENT, dp(36)).apply { leftMargin = dp(5) })
-        tool(Ui.chip(context, "✓맞춤법", funcColor, Ui.green) { ime.assist.spell() })
-        tool(Ui.chip(context, "文A번역", funcColor) { ime.assist.translate(null) })
-        polishChip = Ui.chip(context, "✨다듬기", funcColor, Ui.purple) { ime.assist.polish() }
+        live.textSize = 16f
+        live.isSingleLine = true
+        live.ellipsize = TextUtils.TruncateAt.START // 끝(지금 쓰는 곳)이 보이게
+        live.gravity = Gravity.CENTER_VERTICAL
+        live.setPadding(dp(10), 0, dp(10), 0)
+        live.setOnClickListener { onLiveTap() }
+        live.setOnLongClickListener { ime.live.dismiss(); true }
+        toolbar.addView(live, LayoutParams(0, dp(36), 1f))
+        fun tool(v: TextView) = toolbar.addView(v, LayoutParams(dp(44), dp(36)).apply { leftMargin = dp(4) })
+        tool(Ui.chip(context, "✓", funcColor, Ui.green) { ime.assist.spell() }.apply { textSize = 17f })
+        tool(Ui.chip(context, "文A", funcColor) { ime.assist.translate(null) })
+        polishChip = Ui.chip(context, "✨", funcColor, Ui.purple) { ime.assist.polish() }
         tool(polishChip)
-        toolbar.addView(Ui.chip(context, "⌄", funcColor) { ime.requestHideSelf(0) }.apply { textSize = 18f },
-            LayoutParams(dp(40), dp(36)).apply { leftMargin = dp(5) })
+        tool(Ui.chip(context, "⌄", funcColor) { ime.requestHideSelf(0) }.apply { textSize = 18f })
         addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(4) })
+        showLive(LiveFixer.State.Idle, "")
 
         keysBox.orientation = VERTICAL
         addView(keysBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -78,7 +86,51 @@ class KeyboardView(context: Context, private val ime: KeyboardService) : LinearL
 
     // ================= 외부에서 부르는 함수 =================
 
-    fun setPreview(s: String) { preview.text = s }
+    /** 실시간 줄 그리기. [typed] = 입력창의 지금 글 */
+    fun showLive(state: LiveFixer.State, typed: String) {
+        liveState = state
+        live.background = null
+        when (state) {
+            is LiveFixer.State.Suggest -> {
+                live.text = SpannableStringBuilder("✓ ").append(highlight(state.original, state.fixed))
+                live.setTextColor(Color.WHITE)
+                live.background = Ui.round(Color.parseColor("#1F5136"), dp(10).toFloat())
+            }
+            is LiveFixer.State.Applied -> {
+                live.text = SpannableStringBuilder("↩ 되돌리기  ").append(highlight(state.original, state.fixed))
+                live.setTextColor(Color.WHITE)
+                live.background = Ui.round(Color.parseColor("#33363C"), dp(10).toFloat())
+            }
+            is LiveFixer.State.Paused -> { live.text = state.message; live.setTextColor(Ui.sub) }
+            is LiveFixer.State.Checking -> { live.text = tail(typed) + "  …"; live.setTextColor(Ui.sub) }
+            else -> {
+                live.text = if (typed.isBlank()) (if (ime.live.enabled) "쓰다가 멈추면 맞춤법을 바로 고쳐요" else "") else tail(typed)
+                live.setTextColor(if (typed.isBlank()) Color.parseColor("#6E7076") else Color.parseColor("#E6E7EA"))
+            }
+        }
+    }
+
+    private fun onLiveTap() {
+        when (liveState) {
+            is LiveFixer.State.Suggest -> ime.live.applySuggestion()
+            is LiveFixer.State.Applied -> ime.live.undo()
+            else -> {}
+        }
+    }
+
+    private fun tail(s: String): String {
+        val oneLine = s.replace('\n', ' ')
+        return if (oneLine.length > 60) oneLine.takeLast(60) else oneLine
+    }
+
+    private fun highlight(old: String, new: String): CharSequence {
+        val ss = SpannableString(new.replace('\n', ' '))
+        for (r in Diff.changed(old, new)) {
+            ss.setSpan(ForegroundColorSpan(Ui.green), r.first, r.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            ss.setSpan(BackgroundColorSpan(Color.parseColor("#553DDC84")), r.first, r.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return ss
+    }
 
     /** Gemini 를 켰을 때만 다듬기 버튼 보이기 */
     fun setGeminiOn(on: Boolean) { polishChip.visibility = if (on) VISIBLE else GONE }

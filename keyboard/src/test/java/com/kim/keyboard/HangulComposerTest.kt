@@ -72,3 +72,25 @@ class HangulComposerTest {
         assertEquals("고", h.composing)
     }
 }
+
+class HangulComposerLoadTest {
+    @Test fun loadThenContinue() {
+        val h = HangulComposer()
+        assertTrue(h.load('가'))
+        assertEquals("", h.input('ㄴ'))
+        assertEquals("간", h.composing)
+        assertEquals("가", h.input('ㅏ')) // 간+ㅏ → 가나
+        assertEquals("나", h.composing)
+    }
+
+    @Test fun loadCompoundFinalThenBackspace() {
+        val h = HangulComposer()
+        assertTrue(h.load('닭'))
+        h.backspace()
+        assertEquals("달", h.composing)
+    }
+
+    @Test fun loadNonHangulFails() {
+        assertFalse(HangulComposer().load('a'))
+    }
+}

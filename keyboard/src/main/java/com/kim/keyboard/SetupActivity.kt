@@ -31,6 +31,10 @@ class SetupActivity : Activity() {
     private lateinit var modelField: EditText
     private lateinit var testStatus: TextView
     private lateinit var keepBtn: TextView
+    private lateinit var liveOnBtn: TextView
+    private lateinit var liveOffBtn: TextView
+    private lateinit var autoBtn: TextView
+    private lateinit var tapBtn: TextView
     private lateinit var strictBtn: TextView
 
     private val bg = Color.parseColor("#1E1F22")
@@ -45,6 +49,24 @@ class SetupActivity : Activity() {
         }
         box.addView(text("맞춤키보드", 28f, bold = true))
         box.addView(text("키보드 위 버튼으로 맞춤법·번역·다듬기를 바로 해요.", 15f, Ui.sub).pad(bottom = 16))
+
+        // ---------- 실시간 맞춤법 ----------
+        val c0 = card("실시간 맞춤법")
+        c0.addView(text("글을 쓰다가 잠깐(1초) 멈추면 알아서 검사해서 틀린 곳을 고쳐요. 고친 글자는 초록색으로 보이고, 마음에 안 들면 ‘되돌리기’를 누르세요.", 14f, Ui.sub).pad(bottom = 10))
+        val liveRow = LinearLayout(this)
+        liveOnBtn = button("켜기", Ui.func) { setLive(true, prefs.autoApply) }
+        liveOffBtn = button("끄기", Ui.func) { setLive(false, prefs.autoApply) }
+        liveRow.addView(liveOnBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        liveRow.addView(liveOffBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        c0.addView(liveRow)
+        val autoRow = LinearLayout(this)
+        autoBtn = button("바로 고치기", Ui.func) { setLive(prefs.liveFix, true) }
+        tapBtn = button("눌러서 고치기", Ui.func) { setLive(prefs.liveFix, false) }
+        autoRow.addView(autoBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        autoRow.addView(tapBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        c0.addView(autoRow)
+        c0.addView(text("바로 고치기: 멈추면 자동으로 바뀜 (되돌리기 가능)\n눌러서 고치기: 고친 글을 보여 주고, 눌러야 바뀜\n· Gemini 를 켜면 말투(ㅋㅋ, ~용, 반말)는 그대로 두고 고쳐요.", 12f, Ui.sub))
+        box.addView(c0)
 
         // ---------- 방법 1: 삼성 키보드 위에 ----------
         val c1 = card("방법 1 · 삼성 키보드 그대로 쓰기 (추천)")
@@ -160,6 +182,17 @@ class SetupActivity : Activity() {
         setContentView(scroll)
         setEngine(prefs.engine)
         setKeepTone(prefs.keepTone)
+        setLive(prefs.liveFix, prefs.autoApply)
+    }
+
+    private fun setLive(on: Boolean, auto: Boolean) {
+        prefs.liveFix = on
+        prefs.autoApply = auto
+        fun paint(v: TextView, sel: Boolean) { v.background = Ui.round(if (sel) Ui.accent else Ui.func, dp(12).toFloat()) }
+        paint(liveOnBtn, on); paint(liveOffBtn, !on)
+        paint(autoBtn, auto); paint(tapBtn, !auto)
+        autoBtn.alpha = if (on) 1f else 0.4f
+        tapBtn.alpha = if (on) 1f else 0.4f
     }
 
     private fun setKeepTone(keep: Boolean) {

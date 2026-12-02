@@ -24,6 +24,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("keep_tone", true)
         set(v) = sp.edit().putBoolean("keep_tone", v).apply()
 
+    /** 실시간 맞춤법 (쓰다 멈추면 자동 검사) */
+    var liveFix: Boolean
+        get() = sp.getBoolean("live_fix", true)
+        set(v) = sp.edit().putBoolean("live_fix", v).apply()
+
+    /** true = 바로 고치기(되돌리기 가능), false = 고친 글을 보여 주고 눌러야 고침 */
+    var autoApply: Boolean
+        get() = sp.getBoolean("auto_apply", true)
+        set(v) = sp.edit().putBoolean("auto_apply", v).apply()
+
     val useGemini: Boolean get() = engine == ENGINE_GEMINI && geminiKey.isNotBlank()
 
     /** 떠 있는 버튼 위치: 화면 왼쪽에서 x(px), 키보드 위쪽에서 dy(px) 만큼 위 */

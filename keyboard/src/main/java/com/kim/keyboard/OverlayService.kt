@@ -9,6 +9,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.SpannableString
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.UnderlineSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -25,11 +31,16 @@ import kotlin.math.abs
  * 키보드가 올라오면 버튼을 보여 주고, 누르면 맞춤법·번역·다듬기 창을 키보드 바로 위에 띄운다.
  * 입력창의 글은 접근성 기능으로 읽고 바꾼다.
  */
-class OverlayService : AccessibilityService(), AssistController.Target {
+class OverlayService : AccessibilityService(), AssistController.Target, LiveFixer.Target {
 
     private lateinit var wm: WindowManager
     private lateinit var prefs: Prefs
     private lateinit var assist: AssistController
+    private lateinit var live: LiveFixer
+    private var strip: LinearLayout? = null
+    private var stripText: TextView? = null
+    private var stripAction: TextView? = null
+    private var stripLp: WindowManager.LayoutParams? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private var bubble: TextView? = null
@@ -50,10 +61,16 @@ class OverlayService : AccessibilityService(), AssistController.Target {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         prefs = Prefs(this)
         assist = AssistController(this, this)
+        live = LiveFixer(this, this) { renderStrip(it) }
         handler.post(check)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // 글자가 바뀌면 실시간 맞춤법 (키보드가 떠 있을 때만)
+        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            if (imeTop >= 0 && ::live.isInitialized) live.onTextChanged()
+            return
+        }
         // 창이 바뀔 때마다 조금 뒤에 키보드 상태를 다시 본다 (짧은 시간에 여러 번 와도 한 번만)
         handler.removeCallbacks(check)
         handler.postDelayed(check, 120)
@@ -65,6 +82,7 @@ class OverlayService : AccessibilityService(), AssistController.Target {
         handler.removeCallbacksAndMessages(null)
         removeAll()
         if (::assist.isInitialized) assist.shutdown()
+        if (::live.isInitialized) live.shutdown()
         super.onDestroy()
     }
 
@@ -94,6 +112,7 @@ class OverlayService : AccessibilityService(), AssistController.Target {
         imeTop = r.top
         showBubble(changed)
         if (box != null) placeBox()
+        if (strip != null) placeStrip()
     }
 
     private fun ourKeyboardActive(): Boolean =
@@ -246,12 +265,100 @@ class OverlayService : AccessibilityService(), AssistController.Target {
 
     private fun removeAll() {
         removeBox()
+        if (::live.isInitialized && live.state !is LiveFixer.State.Idle) live.reset()
+        removeStrip()
         bubble?.let { runCatching { wm.removeViewImmediate(it) } }
         bubble = null; bubbleLp = null
     }
 
     override fun onPanelChanged() {
         handler.post { placeBox() }
+    }
+
+    // ================= 실시간 맞춤법 줄 (키보드 맨 위에 겹쳐서) =================
+
+    private fun renderStrip(st: LiveFixer.State) {
+        if (imeTop < 0 || st is LiveFixer.State.Idle || st is LiveFixer.State.Checking) { removeStrip(); return }
+        val v = strip ?: createStrip()
+        val t = stripText ?: return
+        val action = stripAction ?: return
+        when (st) {
+            is LiveFixer.State.Suggest -> {
+                t.text = SpannableStringBuilder("✓ ").append(highlight(st.original, st.fixed))
+                action.text = "바꾸기"; action.visibility = View.VISIBLE
+            }
+            is LiveFixer.State.Applied -> {
+                t.text = SpannableStringBuilder("고쳤어요  ").append(highlight(st.original, st.fixed))
+                action.text = "되돌리기"; action.visibility = View.VISIBLE
+            }
+            is LiveFixer.State.Paused -> { t.text = st.message; action.visibility = View.GONE }
+            else -> {}
+        }
+        v.visibility = View.VISIBLE
+        placeStrip()
+    }
+
+    private fun createStrip(): LinearLayout {
+        val c = this
+        val v = LinearLayout(c).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.round(Color.parseColor("#F21F5136"), dp(12).toFloat())
+            setPadding(dp(12), 0, dp(6), 0)
+            elevation = dp(4).toFloat()
+        }
+        val t = TextView(c).apply {
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.START
+        }
+        v.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val action = Ui.chip(c, "바꾸기", Ui.accent) {
+            when (live.state) {
+                is LiveFixer.State.Suggest -> live.applySuggestion()
+                is LiveFixer.State.Applied -> live.undo()
+                else -> {}
+            }
+        }
+        v.addView(action, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply { leftMargin = dp(6) })
+        v.addView(Ui.chip(c, "✕", Ui.func) { live.dismiss() }, LinearLayout.LayoutParams(dp(38), dp(34)).apply { leftMargin = dp(4) })
+        val lp = overlayParams(WindowManager.LayoutParams.MATCH_PARENT).apply {
+            height = dp(46)
+            x = 0
+        }
+        strip = v; stripText = t; stripAction = action; stripLp = lp
+        lp.y = (imeTop - yOffset).coerceAtLeast(0)
+        wm.addView(v, lp)
+        return v
+    }
+
+    /** 키보드 맨 위(삼성 키보드 도구 막대 자리)에 겹쳐서 → 채팅 입력칸을 가리지 않음 */
+    private fun placeStrip() {
+        val v = strip ?: return
+        val lp = stripLp ?: return
+        val y = (imeTop - yOffset + dp(2)).coerceAtLeast(0)
+        if (lp.y != y) { lp.y = y; runCatching { wm.updateViewLayout(v, lp) } }
+    }
+
+    private fun removeStrip() {
+        strip?.let { runCatching { wm.removeViewImmediate(it) } }
+        strip = null; stripText = null; stripAction = null; stripLp = null
+    }
+
+    private fun highlight(old: String, new: String): CharSequence {
+        val ss = SpannableString(new.replace('\n', ' '))
+        for (r in Diff.changed(old, new)) {
+            ss.setSpan(ForegroundColorSpan(Color.parseColor("#7CF0A8")), r.first, r.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            ss.setSpan(UnderlineSpan(), r.first, r.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return ss
+    }
+
+    override fun peek(): String? = focusedEditable()?.let { nodeText(it) }
+
+    override fun replaceWhole(old: String, new: String): Boolean {
+        val snap = AssistController.Snapshot(false, old, old, 0, old.length)
+        return replace(snap, new) == null
     }
 
     // ================= 입력창 글 읽기·바꾸기 =================

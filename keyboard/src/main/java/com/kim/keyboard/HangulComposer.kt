@@ -94,6 +94,23 @@ class HangulComposer {
         return s
     }
 
+    /** 이미 입력된 글자 하나를 다시 조합 상태로 (자동 고침 뒤 이어서 쓸 수 있게). 성공하면 true */
+    fun load(ch: Char): Boolean {
+        reset()
+        when {
+            ch in '가'..'힣' -> {
+                val i = ch - '가'
+                cho = CHO[i / 588]
+                jung = JUNG_LIST[(i % 588) / 28]
+                jong = (i % 28).takeIf { it > 0 }?.let { JONG[it] }
+            }
+            isConsonant(ch) -> cho = ch
+            isVowel(ch) -> jung = ch
+            else -> return false
+        }
+        return true
+    }
+
     fun reset() {
         cho = null; jung = null; jong = null
     }
