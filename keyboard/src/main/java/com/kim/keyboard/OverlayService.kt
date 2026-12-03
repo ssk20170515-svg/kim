@@ -69,7 +69,12 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private var typed = ""
     private var imeRect = Rect()
     private var imeWin: AccessibilityWindowInfo? = null
-    private val typedTask = Runnable { updateTyped() }
+    private val typedTask = Runnable {
+        val t = pendingTyped
+        pendingTyped = null
+        if (t != null) applyTyped(t) else updateTyped()
+    }
+    private var pendingTyped: String? = null
     /** 다른 앱 화면을 훑는 일(느릴 수 있음)은 여기서 → 버튼이 늦게 뜨거나 멈추지 않게 */
     private val scanner = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var scanningToolbar = false
@@ -102,16 +107,17 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val type = event.eventType
-        // 글을 쓰는 칸을 기억해 둔다 (입력칸을 바로 못 찾는 앱 대비)
-        if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED || type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+        // 글을 쓰는 칸을 기억해 둔다 (입력칸을 바로 못 찾는 앱 대비). 포커스가 바뀔 때만 → 타자 칠 때는 안 물어봄
+        if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
             runCatching { event.source }.getOrNull()?.takeIf { it.isEditable }?.let { lastEditable = it }
         }
         // 글자가 바뀌면 실시간 맞춤법 (키보드가 떠 있을 때만)
         if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && imeTop >= 0) {
             if (::live.isInitialized) live.onTextChanged()
-            // 줄에 보이는 글은 잠깐 모았다가 한 번에 (글자마다 읽으면 느려서)
+            // 줄에 보일 글은 알림에 같이 온 글을 그대로 씀 (앱에 다시 물어보지 않아서 버벅이지 않음)
+            pendingTyped = textFromEvent(event)
             handler.removeCallbacks(typedTask)
-            handler.postDelayed(typedTask, 60)
+            handler.postDelayed(typedTask, 50)
             return
         }
         // 창이 바뀔 때마다 조금 뒤에 키보드 상태를 다시 본다 (짧은 시간에 여러 번 와도 한 번만)
@@ -146,7 +152,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
             // 키보드가 보이는 동안은 위치 변화를 놓치지 않게 가끔 다시 확인
             handler.removeCallbacks(this)
             if (imeTop >= 0) {
-                handler.postDelayed(this, 800)
+                handler.postDelayed(this, 1200)
             } else if (retries-- > 0) {
                 // 키보드가 올라오는 중(애니메이션)이라 아직 못 봤을 수 있음 → 조금 뒤 다시
                 handler.postDelayed(this, 350)
@@ -330,7 +336,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     /** 도구 줄은 키보드가 처음 뜨거나 크기가 바뀔 때만 찾는다 (글 쓰는 중엔 그 줄에 추천 단어가 떠서) */
     private fun scanToolbar(ime: AccessibilityWindowInfo, imeRect: Rect): Toolbar? {
         val now = System.currentTimeMillis()
-        if (!scanningToolbar && (imeRect != scannedIme || (toolbar == null && now - scannedAt > 1500))) {
+        if (imeRect != scannedIme) scanTries = 0
+        // 못 찾아도 키보드 크기마다 3번까지만 (계속 훑으면 키보드가 버벅임)
+        if (!scanningToolbar && scanTries < 3 && (imeRect != scannedIme || (toolbar == null && now - scannedAt > 1500))) {
+            scanTries++
             scanningToolbar = true
             scannedAt = now
             val rect = Rect(imeRect)
@@ -350,6 +359,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     }
 
     private var toolbarNote = ""
+    private var scanTries = 0
 
     private fun showIcon(ime: AccessibilityWindowInfo, imeRect: Rect) {
         val tb = scanToolbar(ime, imeRect)
@@ -467,8 +477,19 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         } else renderLine()
     }
 
+    /** 글자 바뀜 알림에 담긴 새 글. 확실하지 않으면 null (그때만 앱에 물어봄) */
+    private fun textFromEvent(e: AccessibilityEvent): String? {
+        if (e.isPassword) return ""
+        val before = e.beforeText
+        val newLen = if (before != null) before.length - e.removedCount + e.addedCount else -1
+        if (newLen == 0) return "" // 비면 안내 문구(힌트)가 오기도 해서
+        val t = e.text?.joinToString("") ?: return null
+        if (newLen > 0 && t.length != newLen) return null
+        return t
+    }
+
     private fun readTyped(): String {
-        val n = focusedEditable()
+        val n = focusedEditable(deep = false)
         return if (n == null || n.isPassword) "" else nodeText(n)
     }
 
@@ -554,6 +575,9 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         }
         val t = lineText ?: return
         val action = lineAction ?: return
+        val key = "${System.identityHashCode(st)}|$typed|${assist.engine.aiOn}|${live.enabled}"
+        if (key == lastLineKey) return // 같은 내용이면 다시 그리지 않음
+        lastLineKey = key
         linePolish?.visibility = if (assist.engine.aiOn) View.VISIBLE else View.GONE
         action.visibility = View.GONE
         when (st) {
@@ -581,7 +605,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
 
     private fun oneLine(s: String) = s.replace('\n', ' ').let { if (it.length > 200) it.takeLast(200) else it }
 
+    private var lastLineKey = ""
+
     private fun removeLine() {
+        lastLineKey = ""
         line?.let { runCatching { wm.removeViewImmediate(it) } }
         line = null; lineText = null; lineAction = null; linePolish = null; lineLp = null
     }
@@ -862,7 +889,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         return ss
     }
 
-    override fun peek(): String? = focusedEditable()?.let { nodeText(it) }
+    override fun peek(): String? = focusedEditable(deep = false)?.let { nodeText(it) }
 
     override fun replaceWhole(old: String, new: String): Boolean {
         val snap = AssistController.Snapshot(false, old, old, 0, old.length)
@@ -875,12 +902,14 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
      * 지금 글을 쓰는 입력칸을 찾는다. 앱마다 달라서 여러 방법을 차례로:
      * 1) 입력 포커스  2) 방금 글을 쓴 칸  3) 화면의 앱 창들을 훑어서 포커스 있는(또는 하나뿐인) 입력칸
      */
-    private fun focusedEditable(): AccessibilityNodeInfo? {
+    private fun focusedEditable(deep: Boolean = true): AccessibilityNodeInfo? {
         runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
             ?.let { if (it.isEditable) return it }
         lastEditable?.let { n ->
             if (runCatching { n.refresh() }.getOrDefault(false) && n.isEditable && n.isVisibleToUser && n.isFocused) return n
         }
+        // 화면 전체를 훑는 건 무거워서 버튼을 눌렀을 때만
+        if (!deep) return null
         val roots = runCatching { windows }.getOrNull().orEmpty()
             .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
             .sortedByDescending { it.isFocused || it.isActive }
@@ -942,7 +971,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         return null
     }
 
-    override fun isSensitive(): Boolean = focusedEditable()?.isPassword == true
+    override fun isSensitive(): Boolean = focusedEditable(deep = false)?.isPassword == true
 
     private fun dp(v: Int) = Ui.dp(this, v)
 

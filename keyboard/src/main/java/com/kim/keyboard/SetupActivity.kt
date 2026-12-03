@@ -139,7 +139,7 @@ class SetupActivity : Activity() {
 
         // ---------- 폰 안 무료 AI ----------
         val cN = card("폰 안 무료 AI (Gemini Nano)")
-        cN.addView(text("폰에 들어 있는 AI 로 맞춤법을 고쳐요. 인터넷·API 키·횟수 제한 없이 무료예요. 되는 폰이면 맞춤법은 이걸 먼저 쓰고, 안 되는 폰이면 아래 AI 엔진을 써요.", 14f, Ui.sub).pad(bottom = 10))
+        cN.addView(text("폰에 들어 있는 AI 로 맞춤법을 고쳐요. 인터넷·API 키·횟수 제한 없이 무료예요. 아래 AI 엔진(Gemini·Claude)을 안 쓰거나, 쓰다가 붐빌 때 이걸로 고쳐요.", 14f, Ui.sub).pad(bottom = 10))
         val ndRow = LinearLayout(this)
         ndOnBtn = button("쓰기", Ui.func) { setOnDevice(true) }
         ndOffBtn = button("안 쓰기", Ui.func) { setOnDevice(false) }
@@ -148,7 +148,7 @@ class SetupActivity : Activity() {
         cN.addView(ndRow)
         ndStatus = text("", 13f, Ui.sub).pad(top = 4)
         cN.addView(ndStatus)
-        cN.addView(text("· 말투(ㅋㅋ, ~용)까지 살리는 건 Gemini·Claude 가 더 잘해요. 그쪽이 좋으면 ‘안 쓰기’를 누르세요.", 12f, Ui.sub).pad(top = 4))
+        cN.addView(text("· 자판 오타(버버벅거려→버벅거려)나 말투(ㅋㅋ, ~용)까지 살리는 건 Gemini·Claude 가 더 잘해요. Gemini 키는 무료예요.", 12f, Ui.sub).pad(top = 4))
         box.addView(cN)
 
         // ---------- AI 엔진 ----------
