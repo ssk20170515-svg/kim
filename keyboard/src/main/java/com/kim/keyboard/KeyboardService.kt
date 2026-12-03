@@ -12,6 +12,10 @@ class KeyboardService : InputMethodService(), AssistController.Target, LiveFixer
     private val composer = HangulComposer()
     private var kv: KeyboardView? = null
     private var sensitive = false
+    /** 바로 앞에 한글 자모를 쳤는지 (조합이 뜻하지 않게 끊겼을 때 앞 글자에 이어 붙이기 위해) */
+    private var resumeOk = false
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+    private val previewTask = Runnable { updatePreviewNow() }
     lateinit var assist: AssistController
         private set
     lateinit var live: LiveFixer
@@ -20,7 +24,7 @@ class KeyboardService : InputMethodService(), AssistController.Target, LiveFixer
     override fun onCreate() {
         super.onCreate()
         assist = AssistController(this, this)
-        live = LiveFixer(this, this) { updatePreview() }
+        live = LiveFixer(this, this) { updatePreviewNow() }
     }
 
     override fun onCreateInputView(): View = KeyboardView(this, this).also { kv = it; assist.panel = it.panel }
@@ -28,6 +32,7 @@ class KeyboardService : InputMethodService(), AssistController.Target, LiveFixer
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         composer.reset()
+        if (!restarting) resumeOk = false
         live.reset()
         updatePreview()
         val v = kv ?: return
@@ -84,6 +89,7 @@ class KeyboardService : InputMethodService(), AssistController.Target, LiveFixer
     }
 
     override fun onDestroy() {
+        ui.removeCallbacksAndMessages(null)
         assist.shutdown()
         live.shutdown()
         super.onDestroy()
@@ -96,12 +102,15 @@ class KeyboardService : InputMethodService(), AssistController.Target, LiveFixer
         val ch = s.singleOrNull()
         ic.beginBatchEdit()
         if (ch != null && HangulComposer.isJamo(ch)) {
+            if (!composer.isComposing && resumeOk) resumeSyllable(ic)
+            resumeOk = true
             val done = composer.input(ch)
             if (done.isNotEmpty()) ic.commitText(done, 1)
             ic.setComposingText(composer.composing, 1)
         } else {
             finishComposing(ic)
             ic.commitText(s, 1)
+            resumeOk = false
         }
         ic.endBatchEdit()
         live.onTextChanged()
@@ -117,6 +126,7 @@ class KeyboardService : InputMethodService(), AssistController.Target, LiveFixer
             else ic.commitText("", 1)
         } else {
             sendDownUpKeyEvents(android.view.KeyEvent.KEYCODE_DEL)
+            resumeOk = false
         }
         live.onTextChanged()
         updatePreview()
@@ -124,6 +134,7 @@ class KeyboardService : InputMethodService(), AssistController.Target, LiveFixer
 
     fun onEnter() {
         currentInputConnection?.let { finishComposing(it) }
+        resumeOk = false
         live.reset()
         updatePreview()
         sendKeyChar('\n') // 검색·전송 같은 동작이 있으면 그것을, 없으면 줄바꿈
@@ -140,7 +151,24 @@ class KeyboardService : InputMethodService(), AssistController.Target, LiveFixer
         }
     }
 
+    /**
+     * 조합이 (앱이 커서를 다시 알려 주는 타이밍 등으로) 뜻하지 않게 끊긴 뒤 자모를 치면
+     * 바로 앞 글자를 다시 조합 상태로 불러온다 → "머ㄱ어" 대신 "먹어".
+     */
+    private fun resumeSyllable(ic: InputConnection) {
+        if (!ic.getSelectedText(0).isNullOrEmpty()) return
+        val prev = ic.getTextBeforeCursor(1, 0)?.singleOrNull() ?: return
+        if (prev !in '가'..'힣') return
+        if (composer.load(prev)) ic.deleteSurroundingText(1, 0)
+    }
+
+    /** 실시간 줄 미리보기: 글자마다 입력창 전체를 읽으면 느려져서 잠깐 모았다가 한 번에 */
     private fun updatePreview() {
+        ui.removeCallbacks(previewTask)
+        ui.postDelayed(previewTask, 150)
+    }
+
+    private fun updatePreviewNow() {
         if (!::live.isInitialized) return
         kv?.showLive(live.state, peek().orEmpty())
     }

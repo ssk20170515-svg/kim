@@ -177,15 +177,23 @@ class KeyboardView(context: Context, private val ime: KeyboardService) : LinearL
 
     private fun row(chars: String, sidePad: Float = 0f, left: String? = null, right: String? = null) {
         val r = LinearLayout(context)
-        if (sidePad > 0) r.addView(View(context), LayoutParams(0, 1, sidePad))
-        if (left != null) addFuncKey(r, left, 1.5f)
-        for (ch in chars) {
+        val keys = chars.map { ch ->
             val s = ch.toString()
-            r.addView(key(s, keyColor) { onCharKey(s) }, keyLp(1f))
+            key(s, keyColor, onDown = true) { onCharKey(s) }
         }
+        // 양 끝 빈칸을 눌러도 옆 글자가 쳐지게 (빈틈 때문에 글자가 씹히지 않게)
+        if (sidePad > 0) r.addView(padFor(keys.first()), LayoutParams(0, LayoutParams.MATCH_PARENT, sidePad))
+        if (left != null) addFuncKey(r, left, 1.5f)
+        keys.forEach { r.addView(it, keyLp(1f)) }
         if (right != null) addFuncKey(r, right, 1.5f)
-        if (sidePad > 0) r.addView(View(context), LayoutParams(0, 1, sidePad))
-        keysBox.addView(r, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
+        if (sidePad > 0) r.addView(padFor(keys.last()), LayoutParams(0, LayoutParams.MATCH_PARENT, sidePad))
+        keysBox.addView(r, LayoutParams(LayoutParams.MATCH_PARENT, dp(52)))
+    }
+
+    /** 빈칸: 누르면 [neighbor] 키를 누른 것처럼 */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun padFor(neighbor: View) = View(context).apply {
+        setOnTouchListener { _, ev -> neighbor.dispatchTouchEvent(ev); true }
     }
 
     private fun bottomRow() {
@@ -200,10 +208,10 @@ class KeyboardView(context: Context, private val ime: KeyboardService) : LinearL
         // 길게 누르면 다른 키보드로 바꾸기
         lang.setOnLongClickListener { ime.showImePicker(); true }
         r.addView(lang, keyLp(1.3f))
-        r.addView(key("", keyColor) { ime.onSpace() }, keyLp(4.3f))
-        r.addView(key(".", keyColor) { ime.onText(".") }, keyLp(1f))
+        r.addView(key("", keyColor, onDown = true) { ime.onSpace() }, keyLp(4.3f))
+        r.addView(key(".", keyColor, onDown = true) { ime.onText(".") }, keyLp(1f))
         r.addView(key(enterLabel, accent, textSize = if (enterLabel.length > 1) 15f else 20f) { ime.onEnter() }, keyLp(1.8f))
-        keysBox.addView(r, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
+        keysBox.addView(r, LayoutParams(LayoutParams.MATCH_PARENT, dp(52)))
     }
 
     private fun addFuncKey(r: LinearLayout, which: String, weight: Float) {
@@ -266,23 +274,43 @@ class KeyboardView(context: Context, private val ime: KeyboardService) : LinearL
 
     // ================= 작은 도우미 =================
 
-    private fun key(label: String, color: Int, textSize: Float = 21f, click: (() -> Unit)?): TextView =
+    /**
+     * 키 하나. 키 사이 틈은 그림(배경)에만 두고 누르는 자리는 꽉 채워서, 틈을 눌러도 가까운 키가 쳐진다.
+     * [onDown] = 손가락이 닿는 순간 바로 입력 (빠르게 칠 때 씹히거나, 손가락이 살짝 밀려서 취소되지 않게)
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun key(label: String, color: Int, textSize: Float = 21f, onDown: Boolean = false, click: (() -> Unit)?): TextView =
         TextView(context).apply {
             text = label
             gravity = Gravity.CENTER
             setTextColor(textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize)
-            background = Ui.pressable(color, dp(7).toFloat())
+            background = android.graphics.drawable.InsetDrawable(
+                Ui.pressable(color, dp(7).toFloat()), dp(3), dp(4), dp(3), dp(4)
+            )
             isSoundEffectsEnabled = false
-            if (click != null) setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                click()
+            if (click == null) return@apply
+            if (onDown) {
+                setOnTouchListener { v, ev ->
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            v.isPressed = true
+                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            click()
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.isPressed = false
+                    }
+                    true
+                }
+            } else {
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    click()
+                }
             }
         }
 
-    private fun keyLp(weight: Float) = LayoutParams(0, LayoutParams.MATCH_PARENT, weight).apply {
-        setMargins(dp(3), dp(4), dp(3), dp(4))
-    }
+    private fun keyLp(weight: Float) = LayoutParams(0, LayoutParams.MATCH_PARENT, weight)
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
 

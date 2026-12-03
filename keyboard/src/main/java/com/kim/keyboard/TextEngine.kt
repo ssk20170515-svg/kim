@@ -16,7 +16,9 @@ class TextEngine(context: Context) {
     val maxLength: Int get() = if (aiOn) 4000 else TextTools.MAX_SPELL
 
     /** [live] = 실시간 검사 (여러 모델에 번갈아 보내서 한도에 안 걸리게) */
-    fun spell(text: String, live: Boolean = false): Result {
+    fun spell(original: String, live: Boolean = false): Result {
+        // 덜 합쳐진 글자(머ㄱ어 → 먹어)는 어느 엔진이든 먼저 붙여 둔다
+        val text = JamoFix.repair(original)
         // 1순위: 폰 안 AI (되는 폰이면 무료·무제한·인터넷 없이)
         if (prefs.useOnDevice && OnDevice.ready(ctx)) {
             try {
@@ -31,6 +33,7 @@ class TextEngine(context: Context) {
         }
         val r = TextTools.checkSpelling(text)
         val n = if (r.fixes > 0) "${r.fixes}곳" else "몇 곳"
+        if (r.text == original) return Result(r.text, "맞춤법")
         return Result(r.text, "맞춤법 · $n 고쳤어요 (말투까지 살리려면 AI 엔진)")
     }
 
@@ -104,7 +107,7 @@ class TextEngine(context: Context) {
         val SPELL_PROMPT = """
 너는 카카오톡 같은 메신저 대화용 맞춤법 교정기다. 목표는 "보낸 사람 말투와 느낌은 100% 그대로, 틀린 글자만 고치기"다.
 
-고칠 것: 명백한 맞춤법 오류와 오타, 그리고 띄어쓰기 (붙여 쓴 말은 띄어쓰기 규칙대로 꼼꼼히 띄어라).
+고칠 것: 자판이 덜 합쳐진 글자(머ㄱ어→먹어, 아ㄴ녕→안녕, 했ㅇ어→했어), 명백한 맞춤법 오류와 오타, 그리고 띄어쓰기 (붙여 쓴 말은 띄어쓰기 규칙대로 꼼꼼히 띄어라).
   예) 나는띄어쓰기까지잡아줬으면→나는 띄어쓰기까지 잡아 줬으면, 밥먹었어→밥 먹었어, 할수있어→할 수 있어
   예) 할께→할게, 됬어→됐어, 안되→안 돼, 왠지/웬지 구분, 몇시→몇 시, 갈꺼야→갈 거야, 뵈요→봬요, 어떻해→어떡해, 햇어→했어
 그대로 둘 것 (절대 바꾸지 마라):
@@ -133,7 +136,7 @@ class TextEngine(context: Context) {
         /** 표준어로 꼼꼼히: 줄임말·구어체까지 표준어로 */
         val SPELL_STRICT_PROMPT = """
 너는 한국어 맞춤법 교정기다. 메시지의 맞춤법, 띄어쓰기, 오타를 표준어 규정에 맞게 꼼꼼히 고쳐라.
-붙여 쓴 말은 띄어쓰기 규칙대로 모두 띄어라.
+붙여 쓴 말은 띄어쓰기 규칙대로 모두 띄어라. 자판이 덜 합쳐진 글자(머ㄱ어→먹어)도 고쳐라.
 구어체·줄임말(낼→내일, 넘→너무, 같애→같아 등)도 표준어로 바꿔라.
 다만 반말/존댓말 수준과 뜻, 이모지, ㅋㅋ ㅎㅎ 같은 표현은 그대로 둬라.
 {PUNCT}$COMMON""".trimIndent()
