@@ -24,6 +24,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("keep_tone", true)
         set(v) = sp.edit().putBoolean("keep_tone", v).apply()
 
+    /** 띄어쓰기에 더해 문장부호(따옴표·마침표·쉼표)까지 바르게 */
+    var fixPunct: Boolean
+        get() = sp.getBoolean("fix_punct", true)
+        set(v) = sp.edit().putBoolean("fix_punct", v).apply()
+
     /** 실시간 맞춤법 (쓰다 멈추면 자동 검사) */
     var liveFix: Boolean
         get() = sp.getBoolean("live_fix", true)

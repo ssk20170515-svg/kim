@@ -42,6 +42,8 @@ class SetupActivity : Activity() {
     private lateinit var autoBtn: TextView
     private lateinit var tapBtn: TextView
     private lateinit var strictBtn: TextView
+    private lateinit var punctOnBtn: TextView
+    private lateinit var punctOffBtn: TextView
     private lateinit var barBtn: TextView
     private lateinit var bubbleBtn: TextView
     private lateinit var ndOnBtn: TextView
@@ -162,6 +164,14 @@ class SetupActivity : Activity() {
         style.addView(strictBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         styleBox.addView(style)
         styleBox.addView(text("말투 살리기: 낼·넘·걍, ~용·~당, ㅋㅋ·이모지는 그대로 두고 틀린 글자만 고쳐요.\n예) 오늘 넘 피곤햇어용 ㅋㅋ 연락할께~ → 오늘 넘 피곤했어용 ㅋㅋ 연락할게~", 12f, Ui.sub).pad(bottom = 6))
+        styleBox.addView(text("띄어쓰기·문장부호", 14f, bold = true).pad(top = 4))
+        val punctRow = LinearLayout(this)
+        punctOnBtn = button("따옴표·마침표까지", Ui.func) { setPunct(true) }
+        punctOffBtn = button("띄어쓰기만", Ui.func) { setPunct(false) }
+        punctRow.addView(punctOnBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        punctRow.addView(punctOffBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        styleBox.addView(punctRow)
+        styleBox.addView(text("띄어쓰기는 늘 고쳐요. ‘따옴표·마침표까지’를 고르면 옮긴 말에 \"따옴표\", 문장 끝에 . ? , 도 넣어요 (ㅋㅋ·이모지로 끝나면 안 붙임).\n예) 걔가 너 진짜 대박이다 이러는거야ㅋㅋ → 걔가 \"너 진짜 대박이다\" 이러는 거야ㅋㅋ", 12f, Ui.sub).pad(bottom = 6))
         c3.addView(styleBox)
 
         // Gemini
@@ -250,6 +260,7 @@ class SetupActivity : Activity() {
         setClaudeModel(prefs.claudeModel)
         setLive(prefs.liveFix, prefs.autoApply)
         setBar(prefs.alwaysBar)
+        setPunct(prefs.fixPunct)
         setOnDevice(prefs.useOnDevice)
         if (!prefs.useOnDevice) ndStatus.text = ""
     }
@@ -262,6 +273,12 @@ class SetupActivity : Activity() {
         paint(autoBtn, auto); paint(tapBtn, !auto)
         autoBtn.alpha = if (on) 1f else 0.4f
         tapBtn.alpha = if (on) 1f else 0.4f
+    }
+
+    private fun setPunct(on: Boolean) {
+        prefs.fixPunct = on
+        punctOnBtn.background = Ui.round(if (on) Ui.accent else Ui.func, dp(12).toFloat())
+        punctOffBtn.background = Ui.round(if (on) Ui.func else Ui.accent, dp(12).toFloat())
     }
 
     private fun setBar(on: Boolean) {
@@ -355,7 +372,7 @@ class SetupActivity : Activity() {
         testStatus.text = "Claude 테스트 중…"
         val key = prefs.claudeKey
         val model = prefs.claudeModel
-        val prompt = if (prefs.keepTone) TextEngine.SPELL_PROMPT else TextEngine.SPELL_STRICT_PROMPT
+        val prompt = TextEngine.spellPrompt(prefs.keepTone, prefs.fixPunct)
         Thread {
             val r = runCatching { Claude.generate(key, model, prompt, "오늘 넘 피곤햇어용 ㅋㅋㅋ 낼 연락할께~") }
             runOnUiThread {
@@ -380,7 +397,7 @@ class SetupActivity : Activity() {
         val model = prefs.geminiModel
         Thread {
             val r = runCatching {
-                Gemini.generate(key, model, if (prefs.keepTone) TextEngine.SPELL_PROMPT else TextEngine.SPELL_STRICT_PROMPT, "오늘 넘 피곤햇어용 ㅋㅋㅋ 낼 연락할께~")
+                Gemini.generate(key, model, TextEngine.spellPrompt(prefs.keepTone, prefs.fixPunct), "오늘 넘 피곤햇어용 ㅋㅋㅋ 낼 연락할께~")
             }
             runOnUiThread {
                 r.onSuccess {
