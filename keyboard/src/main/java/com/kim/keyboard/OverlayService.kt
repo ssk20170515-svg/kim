@@ -221,7 +221,11 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         ime.getBoundsInScreen(r)
         if (r.height() < dp(80)) { note("키보드 창이 너무 작음 ${r.height()}px"); imeTop = -1; removeAll(); return }
         val changed = r.top != imeTop
-        if (imeTop < 0) readImePkg() // 키보드가 새로 올라옴 → 키보드 앱이 바뀌었을 수도
+        if (imeTop < 0) {
+            readImePkg() // 키보드가 새로 올라옴 → 키보드 앱이 바뀌었을 수도
+            // 실시간 맞춤법을 쓰면 미리 구글에 연결해 둠 → 첫 검사가 빨라짐
+            if (prefs.liveFix && prefs.useGemini) Gemini.warmUp(prefs.geminiKey)
+        }
         imeTop = r.top
         imeRect = Rect(r)
         imeWin = ime

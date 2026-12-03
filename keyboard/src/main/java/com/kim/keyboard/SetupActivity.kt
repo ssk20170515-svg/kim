@@ -90,7 +90,7 @@ class SetupActivity : Activity() {
 
         // ---------- 실시간 맞춤법 ----------
         val c0 = card("실시간 맞춤법")
-        c0.addView(text("글을 쓰다가 잠깐(1초) 멈추면 알아서 검사해서 틀린 곳을 고쳐요. 고친 글자는 초록색으로 보이고, 마음에 안 들면 ‘되돌리기’를 누르세요.", 14f, Ui.sub).pad(bottom = 10))
+        c0.addView(text("글을 쓰다가 잠깐 멈추면 알아서 검사해서 틀린 곳을 고쳐요. 고친 글자는 초록색으로 보이고, 마음에 안 들면 ‘되돌리기’를 누르세요.", 14f, Ui.sub).pad(bottom = 10))
         val liveRow = LinearLayout(this)
         liveOnBtn = button("켜기", Ui.func) { setLive(true, prefs.autoApply) }
         liveOffBtn = button("끄기", Ui.func) { setLive(false, prefs.autoApply) }

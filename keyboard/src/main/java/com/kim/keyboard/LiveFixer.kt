@@ -54,7 +54,8 @@ class LiveFixer(context: Context, private val target: Target, private val listen
             is State.Applied -> if (target.peek() != s.fixed) set(State.Idle)
             else -> {}
         }
-        handler.postDelayed(runCheck, if (engine.aiOn) 1200L else 800L)
+        // 멈추고 0.7초 뒤 검사 (너무 짧으면 쓰는 중에 자꾸 검사함)
+        handler.postDelayed(runCheck, if (engine.aiOn) 700L else 600L)
     }
 
     private fun check() {
