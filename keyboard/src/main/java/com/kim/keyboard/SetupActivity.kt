@@ -27,12 +27,7 @@ class SetupActivity : Activity() {
     private lateinit var freeBtn: TextView
     private lateinit var geminiBtn: TextView
     private lateinit var geminiBox: LinearLayout
-    private lateinit var claudeBtn: TextView
-    private lateinit var claudeBox: LinearLayout
     private lateinit var styleBox: LinearLayout
-    private lateinit var claudeKeyField: EditText
-    private lateinit var opusBtn: TextView
-    private lateinit var haikuBtn: TextView
     private lateinit var keyField: EditText
     private lateinit var modelField: EditText
     private lateinit var testStatus: TextView
@@ -140,7 +135,7 @@ class SetupActivity : Activity() {
 
         // ---------- 폰 안 무료 AI ----------
         val cN = card("폰 안 무료 AI (Gemini Nano)")
-        cN.addView(text("폰에 들어 있는 AI 로 맞춤법을 고쳐요. 인터넷·API 키·횟수 제한 없이 무료예요. 아래 AI 엔진(Gemini·Claude)을 안 쓰거나, 쓰다가 붐빌 때 이걸로 고쳐요.", 14f, Ui.sub).pad(bottom = 10))
+        cN.addView(text("폰에 들어 있는 AI 로 맞춤법을 고쳐요. 인터넷·API 키·횟수 제한 없이 무료예요. 아래 AI 엔진(Gemini)을 안 쓰거나, 쓰다가 붐빌 때 이걸로 고쳐요.", 14f, Ui.sub).pad(bottom = 10))
         val ndRow = LinearLayout(this)
         ndOnBtn = button("쓰기", Ui.func) { setOnDevice(true) }
         ndOffBtn = button("안 쓰기", Ui.func) { setOnDevice(false) }
@@ -149,7 +144,7 @@ class SetupActivity : Activity() {
         cN.addView(ndRow)
         ndStatus = text("", 13f, Ui.sub).pad(top = 4)
         cN.addView(ndStatus)
-        cN.addView(text("· 자판 오타(버버벅거려→버벅거려)나 말투(ㅋㅋ, ~용)까지 살리는 건 Gemini·Claude 가 더 잘해요. Gemini 키는 무료예요.", 12f, Ui.sub).pad(top = 4))
+        cN.addView(text("· 자판 오타(버버벅거려→버벅거려)나 말투(ㅋㅋ, ~용)까지 살리는 건 Gemini 가 더 잘해요. Gemini 키는 무료예요.", 12f, Ui.sub).pad(top = 4))
         box.addView(cN)
 
         // ---------- AI 엔진 ----------
@@ -161,13 +156,11 @@ class SetupActivity : Activity() {
         val seg = LinearLayout(this)
         freeBtn = button("기본", Ui.func) { setEngine(Prefs.ENGINE_FREE) }
         geminiBtn = button("Gemini", Ui.func) { setEngine(Prefs.ENGINE_GEMINI) }
-        claudeBtn = button("Claude", Ui.func) { setEngine(Prefs.ENGINE_CLAUDE) }
         seg.addView(freeBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
-        seg.addView(geminiBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
-        seg.addView(claudeBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        seg.addView(geminiBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         c3.addView(seg)
 
-        // 맞춤법 스타일 (Gemini·Claude 공통)
+        // 맞춤법 스타일 (Gemini)
         styleBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         styleBox.addView(text("맞춤법 스타일", 14f, bold = true).pad(top = 8))
         val style = LinearLayout(this)
@@ -216,30 +209,6 @@ class SetupActivity : Activity() {
         ).pad(bottom = 8))
         c3.addView(geminiBox)
 
-        // Claude
-        claudeBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        claudeBox.addView(text("Claude API 키 (유료, 쓴 만큼)", 14f, bold = true).pad(top = 8))
-        claudeKeyField = field("sk-ant-… 로 시작하는 키", prefs.claudeKey, password = true)
-        claudeBox.addView(claudeKeyField)
-        claudeBox.addView(button("Claude API 키 받기 (Anthropic Console)", Ui.func) {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://console.anthropic.com/settings/keys")))
-        })
-        claudeBox.addView(text("가입 → 결제 수단 등록(크레딧 충전) → ‘Create Key’ → 복사해서 위 칸에 붙여넣기", 12f, Ui.sub).pad(bottom = 8))
-        claudeBox.addView(text("모델", 14f, bold = true))
-        val cm = LinearLayout(this)
-        opusBtn = button("Opus 5.5\n최고 품질", Ui.func) { setClaudeModel(Claude.OPUS) }
-        haikuBtn = button("Haiku 5.5\n빠르고 저렴", Ui.func) { setClaudeModel(Claude.HAIKU) }
-        cm.addView(opusBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
-        cm.addView(haikuBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        claudeBox.addView(cm)
-        claudeBox.addView(text(
-            "실시간 맞춤법은 멈출 때마다 한 번씩 검사해요. 대략 1,000번 검사에 Opus 약 1만 원, Haiku 약 300원 정도예요 (어림값).\n" +
-                "· Gemini 를 고르고 Claude 키도 넣어 두면, Gemini 가 붐빌 때 Claude 가 대신 고쳐요.",
-            12f, Ui.sub
-        ).pad(bottom = 8))
-        claudeBox.addView(button("저장하고 테스트") { saveAndTestClaude() })
-        c3.addView(claudeBox)
-
         testStatus = text("", 14f, Ui.green)
         c3.addView(testStatus)
         box.addView(c3)
@@ -254,7 +223,7 @@ class SetupActivity : Activity() {
             • 일부만 하려면 그 부분을 선택한 뒤 버튼
 
             개인정보
-            맞춤법·번역할 때 그 입력창 글만 고르신 엔진(네이버·구글, Gemini, Claude)으로 보내요.
+            맞춤법·번역할 때 그 입력창 글만 고르신 엔진(네이버·구글, Gemini)으로 보내요.
             폰 안 AI 를 쓰면 폰 밖으로 나가지 않아요. 비밀번호 칸에서는 꺼져 있어요.
             """.trimIndent(), 13f, Color.parseColor("#C8CAD0")
         ).apply { setLineSpacing(0f, 1.3f) }.pad(top = 8))
@@ -274,7 +243,6 @@ class SetupActivity : Activity() {
         setContentView(scroll)
         setEngine(prefs.engine)
         setKeepTone(prefs.keepTone)
-        setClaudeModel(prefs.claudeModel)
         setLive(prefs.liveFix, prefs.autoApply)
         setStyle(prefs.overlayStyle)
         setPunct(prefs.fixPunct)
@@ -365,10 +333,7 @@ class SetupActivity : Activity() {
         fun paint(v: TextView, sel: Boolean) { v.background = Ui.round(if (sel) Ui.accent else Ui.func, dp(12).toFloat()) }
         paint(freeBtn, e == Prefs.ENGINE_FREE)
         paint(geminiBtn, e == Prefs.ENGINE_GEMINI)
-        paint(claudeBtn, e == Prefs.ENGINE_CLAUDE)
         geminiBox.visibility = if (e == Prefs.ENGINE_GEMINI) View.VISIBLE else View.GONE
-        // Claude 칸은 Gemini 를 골랐을 때도 보여 줌 (붐빌 때 대신 쓸 예비 키)
-        claudeBox.visibility = if (e != Prefs.ENGINE_FREE) View.VISIBLE else View.GONE
         styleBox.visibility = if (e != Prefs.ENGINE_FREE) View.VISIBLE else View.GONE
         testStatus.text = ""
     }
@@ -384,34 +349,6 @@ class SetupActivity : Activity() {
             }
             else -> "지금 넣은 키: …${key.takeLast(4)}\n아직 자동으로 확인되지 않았어요 (무료 한도에 한 번 닿으면 여기 ‘무료 키’로 표시돼요). 바로 알고 싶으면 아래 버튼으로 확인하세요."
         }
-    }
-
-    private fun setClaudeModel(m: String) {
-        prefs.claudeModel = m
-        opusBtn.background = Ui.round(if (m == Claude.OPUS) Ui.accent else Ui.func, dp(12).toFloat())
-        haikuBtn.background = Ui.round(if (m == Claude.HAIKU) Ui.accent else Ui.func, dp(12).toFloat())
-    }
-
-    private fun saveAndTestClaude() {
-        prefs.claudeKey = claudeKeyField.text.toString()
-        if (prefs.claudeKey.isBlank()) { testStatus.setTextColor(Color.parseColor("#FF6B6B")); testStatus.text = "Claude API 키를 넣어 주세요."; return }
-        testStatus.setTextColor(Ui.sub)
-        testStatus.text = "Claude 테스트 중…"
-        val key = prefs.claudeKey
-        val model = prefs.claudeModel
-        val prompt = TextEngine.spellPrompt(prefs.keepTone, prefs.fixPunct)
-        Thread {
-            val r = runCatching { Claude.generate(key, model, prompt, "오늘 넘 피곤햇어용 ㅋㅋㅋ 낼 연락할께~") }
-            runOnUiThread {
-                r.onSuccess {
-                    testStatus.setTextColor(Ui.green)
-                    testStatus.text = "✓ Claude 키 정상! (모델: $model)\n고친 예시: $it"
-                }.onFailure {
-                    testStatus.setTextColor(Color.parseColor("#FF6B6B"))
-                    testStatus.text = "✕ ${it.message}"
-                }
-            }
-        }.start()
     }
 
     private fun saveAndTest() {

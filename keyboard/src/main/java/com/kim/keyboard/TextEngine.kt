@@ -10,16 +10,16 @@ class TextEngine(context: Context) {
 
     data class Result(val text: String, val title: String)
 
-    /** Gemini 나 Claude 를 쓰는 중인지 */
-    val aiOn: Boolean get() = prefs.useGemini || prefs.useClaude
-    private val aiName: String get() = if (prefs.useClaude) "Claude" else "Gemini"
+    /** Gemini 를 쓰는 중인지 */
+    val aiOn: Boolean get() = prefs.useGemini
+    private val aiName = "Gemini"
     val maxLength: Int get() = if (aiOn) 4000 else TextTools.MAX_SPELL
 
     /** [live] = 실시간 검사 (여러 모델에 번갈아 보내서 한도에 안 걸리게) */
     fun spell(original: String, live: Boolean = false): Result {
         // 덜 합쳐진 글자(머ㄱ어 → 먹어)는 어느 엔진이든 먼저 붙여 둔다
         val text = JamoFix.repair(original)
-        // 1순위: Gemini·Claude 키를 넣었으면 그것 (오타·말투를 제일 잘 고침)
+        // 1순위: Gemini 키를 넣었으면 그것 (오타·말투를 제일 잘 고침)
         if (aiOn) {
             val how = if (prefs.keepTone) "말투 그대로" else "표준어로 꼼꼼히"
             try {
@@ -67,18 +67,8 @@ class TextEngine(context: Context) {
     }
 
     private fun aiCall(system: String, text: String, live: Boolean): String {
-        val out = if (prefs.useClaude) {
-            Claude.generate(prefs.claudeKey, prefs.claudeModel, system, text)
-        } else {
-            try {
-                if (live) Gemini.generateLive(prefs.geminiKey, prefs.geminiModel, system, text)
-                else Gemini.generate(prefs.geminiKey, prefs.geminiModel, system, text)
-            } catch (e: java.io.IOException) {
-                // Gemini 가 막혔는데 Claude 키도 넣어 뒀으면 Claude 가 대신
-                if (prefs.claudeKey.isNotBlank()) Claude.generate(prefs.claudeKey, prefs.claudeModel, system, text)
-                else throw e
-            }
-        }
+        val out = if (live) Gemini.generateLive(prefs.geminiKey, prefs.geminiModel, system, text)
+        else Gemini.generate(prefs.geminiKey, prefs.geminiModel, system, text)
         // 모델이 가끔 붙이는 따옴표·코드블록 제거
         return out.removePrefix("```").removeSuffix("```").trim()
             .let {

@@ -11,8 +11,8 @@ android {
         applicationId = "com.kim.keyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.17"
+        versionCode = 19
+        versionName = "1.18"
     }
 
     signingConfigs {
@@ -25,6 +25,21 @@ android {
         }
     }
 
+    buildTypes {
+        // 배포용: 안 쓰는 코드·리소스를 빼고 최적화해서 작고 빠르게
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // 같은 키로 서명 → 예전 버전 위에 그대로 덮어 설치
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    lint {
+        checkReleaseBuilds = false
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -34,19 +49,17 @@ android {
     }
     packaging {
         resources {
-            // Claude SDK 의존성들이 같은 이름의 라이선스 파일을 가지고 있어서 겹침 방지
+            // 앱에 필요 없는 라이선스·메타 파일은 빼서 용량 줄임
             excludes += setOf(
                 "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*",
-                "META-INF/INDEX.LIST", "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
-                "META-INF/*.version",
+                "META-INF/INDEX.LIST", "META-INF/*.version", "META-INF/*.kotlin_module",
+                "kotlin/**", "DebugProbesKt.bin",
             )
         }
     }
 }
 
 dependencies {
-    // Claude (Anthropic 공식 Java SDK)
-    implementation("com.anthropic:anthropic-java:3.3.0")
     // 폰 안 무료 AI (Gemini Nano) 맞춤법
     implementation("com.google.mlkit:genai-proofreading:1.0.0-beta1")
     testImplementation("junit:junit:4.13.2")

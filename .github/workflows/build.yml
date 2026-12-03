@@ -24,7 +24,7 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest
 
       - name: Build APK
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon :app:assembleDebug :keyboard:assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -36,14 +36,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MatchumKeyboard-apk
-          path: keyboard/build/outputs/apk/debug/keyboard-debug.apk
+          path: keyboard/build/outputs/apk/release/keyboard-release.apk
 
       - name: Commit APK to repo
         if: ${{ !contains(github.event.head_commit.message, '[apk]') }}
         run: |
           mkdir -p apk
           cp app/build/outputs/apk/debug/app-debug.apk apk/PodLink.apk
-          cp keyboard/build/outputs/apk/debug/keyboard-debug.apk apk/MatchumKeyboard.apk
+          cp keyboard/build/outputs/apk/release/keyboard-release.apk apk/MatchumKeyboard.apk
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add apk/PodLink.apk apk/MatchumKeyboard.apk

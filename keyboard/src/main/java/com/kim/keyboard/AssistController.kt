@@ -52,7 +52,7 @@ class AssistController(private val context: Context, private val target: Target)
 
     fun polish() {
         if (!engine.aiOn) {
-            panel?.showMessage("다듬기는 AI 엔진이 필요해요", "맞춤키보드 앱 → AI 엔진에서 Gemini 나 Claude 키를 넣어 주세요.")
+            panel?.showMessage("다듬기는 AI 엔진이 필요해요", "맞춤키보드 앱 → AI 엔진에서 Gemini 키를 넣어 주세요 (무료).")
             target.onPanelChanged()
             return
         }

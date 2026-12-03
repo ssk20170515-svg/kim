@@ -150,9 +150,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
                 note("오류: ${t.javaClass.simpleName} ${t.message.orEmpty().take(80)}")
             }
             // 키보드가 보이는 동안은 위치 변화를 놓치지 않게 가끔 다시 확인
+            // (창이 바뀌면 알림이 바로 오니까 이건 예비용 → 드물게 해서 배터리·렉 줄임)
             handler.removeCallbacks(this)
             if (imeTop >= 0) {
-                handler.postDelayed(this, 1200)
+                handler.postDelayed(this, 3000)
             } else if (retries-- > 0) {
                 // 키보드가 올라오는 중(애니메이션)이라 아직 못 봤을 수 있음 → 조금 뒤 다시
                 handler.postDelayed(this, 350)

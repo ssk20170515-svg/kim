@@ -6,9 +6,16 @@ import android.content.Context
 class Prefs(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    init {
+        // 예전 버전의 Claude 키·설정은 지운다
+        if (sp.contains("claude_key") || sp.contains("claude_model")) {
+            sp.edit().remove("claude_key").remove("claude_model").apply()
+        }
+    }
+
     /** "free" = 네이버·구글 공개 주소, "gemini" = Gemini API */
     var engine: String
-        get() = sp.getString("engine", ENGINE_FREE) ?: ENGINE_FREE
+        get() = (sp.getString("engine", ENGINE_FREE) ?: ENGINE_FREE).let { if (it == "claude") ENGINE_FREE else it }
         set(v) = sp.edit().putString("engine", v).apply()
 
     var geminiKey: String
@@ -76,17 +83,6 @@ class Prefs(context: Context) {
 
     val useGemini: Boolean get() = engine == ENGINE_GEMINI && geminiKey.isNotBlank()
 
-    var claudeKey: String
-        get() = sp.getString("claude_key", "") ?: ""
-        set(v) = sp.edit().putString("claude_key", v.trim()).apply()
-
-    /** Claude 모델: Opus 5.5 (최고 품질) / Haiku 5.5 (빠르고 저렴) */
-    var claudeModel: String
-        get() = sp.getString("claude_model", Claude.OPUS) ?: Claude.OPUS
-        set(v) = sp.edit().putString("claude_model", v).apply()
-
-    val useClaude: Boolean get() = engine == ENGINE_CLAUDE && claudeKey.isNotBlank()
-
     /** 떠 있는 버튼 위치: 화면 왼쪽에서 x(px), 키보드 위쪽에서 dy(px) 만큼 위 */
     var bubbleX: Int
         get() = sp.getInt("bubble_x", -1)
@@ -102,7 +98,6 @@ class Prefs(context: Context) {
         const val STYLE_BUBBLE = "bubble"
         const val ENGINE_FREE = "free"
         const val ENGINE_GEMINI = "gemini"
-        const val ENGINE_CLAUDE = "claude"
         const val DEFAULT_MODEL = "gemini-flash-latest"
     }
 }
