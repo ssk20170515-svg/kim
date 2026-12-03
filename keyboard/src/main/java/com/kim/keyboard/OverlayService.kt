@@ -46,7 +46,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private val handler = Handler(Looper.getMainLooper())
     private var retries = 0
     /** 마지막으로 글을 쓴(포커스를 받은) 입력칸 */
-    private var lastEditable: AccessibilityNodeInfo? = null
+    @Volatile private var lastEditable: AccessibilityNodeInfo? = null
 
     private var bubble: TextView? = null
     private var bubbleLp: WindowManager.LayoutParams? = null
@@ -70,6 +70,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private var imeRect = Rect()
     private var imeWin: AccessibilityWindowInfo? = null
     private val typedTask = Runnable { updateTyped() }
+    /** 다른 앱 화면을 훑는 일(느릴 수 있음)은 여기서 → 버튼이 늦게 뜨거나 멈추지 않게 */
+    private val scanner = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var scanningToolbar = false
+    private var readingTyped = false
     private var iconLp: WindowManager.LayoutParams? = null
     private var iconSize = 0
     /** 삼성 키보드 도구 줄의 위치 (마지막으로 찾은 것) */
@@ -124,6 +128,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        scanner.shutdownNow()
         removeAll()
         if (::assist.isInitialized) assist.shutdown()
         if (::live.isInitialized) live.shutdown()
@@ -154,7 +159,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
             ?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         // 입력칸을 찾았는지와 상관없이, 키보드가 보이면 버튼을 띄운다 (앱마다 입력칸 구조가 달라서)
         if (ime == null || ourKeyboardActive()) {
-            if (imeTop >= 0 || lastNote.isEmpty()) note(if (ime == null) "키보드 안 보임" else "맞춤키보드 사용 중이라 숨김")
+            if (ime != null && imeTop >= 0) note("맞춤키보드 사용 중이라 숨김")
             imeTop = -1
             removeAll()
             return
@@ -166,11 +171,11 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         imeTop = r.top
         imeRect = Rect(r)
         imeWin = ime
-        note("키보드 감지됨 · ${prefs.overlayStyle} · ${r.width()}x${r.height()}")
+        note("키보드 감지됨 · ${prefs.overlayStyle} · ${r.width()}x${r.height()} · $toolbarNote")
         when (prefs.overlayStyle) {
             Prefs.STYLE_LINE -> {
                 removeBubble(); removeBar(); removeStrip()
-                if (changed && typed.isEmpty()) updateTypedQuiet()
+                if (changed && typed.isEmpty()) updateTyped()
                 if (lineWanted()) { removeIcon(); showLine(ime, r) } else { removeLine(); showIcon(ime, r) }
             }
             Prefs.STYLE_ICON -> { removeBubble(); removeBar(); removeLine(); showIcon(ime, r) }
@@ -330,13 +335,26 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     /** 도구 줄은 키보드가 처음 뜨거나 크기가 바뀔 때만 찾는다 (글 쓰는 중엔 그 줄에 추천 단어가 떠서) */
     private fun scanToolbar(ime: AccessibilityWindowInfo, imeRect: Rect): Toolbar? {
         val now = System.currentTimeMillis()
-        if (imeRect != scannedIme || (toolbar == null && now - scannedAt > 1500)) {
+        if (!scanningToolbar && (imeRect != scannedIme || (toolbar == null && now - scannedAt > 1500))) {
+            scanningToolbar = true
             scannedAt = now
-            scannedIme = Rect(imeRect)
-            toolbar = findToolbar(ime, imeRect) ?: toolbar?.takeIf { it.imeWidth == imeRect.width() }
+            val rect = Rect(imeRect)
+            scannedIme = rect
+            // 키보드 안을 훑는 건 뒤에서. 그동안은 기본 자리에 먼저 띄움
+            scanner.execute {
+                val found = runCatching { findToolbar(ime, rect) }.getOrNull()
+                handler.post {
+                    scanningToolbar = false
+                    if (found != null) toolbar = found
+                    toolbarNote = found?.let { "도구줄 아이콘 ${it.buttons.size}개" } ?: "도구줄 못 찾음"
+                    if (found != null && imeTop >= 0) runCatching { refresh() }
+                }
+            }
         }
         return toolbar?.takeIf { it.imeWidth == imeRect.width() }
     }
+
+    private var toolbarNote = ""
 
     private fun showIcon(ime: AccessibilityWindowInfo, imeRect: Rect) {
         val tb = scanToolbar(ime, imeRect)
@@ -431,8 +449,22 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     /** 입력창 글을 다시 읽고 줄을 갱신 */
     private fun updateTyped() {
         if (imeTop < 0) return
+        if (readingTyped) { handler.removeCallbacks(typedTask); handler.postDelayed(typedTask, 80); return }
+        readingTyped = true
+        // 입력창 글 읽기도 뒤에서 (웹페이지처럼 화면이 큰 앱에서 멈추지 않게)
+        scanner.execute {
+            val t = runCatching { readTyped() }.getOrDefault("")
+            handler.post {
+                readingTyped = false
+                applyTyped(t)
+            }
+        }
+    }
+
+    private fun applyTyped(t: String) {
+        if (imeTop < 0) return
         val before = typed
-        updateTypedQuiet()
+        typed = t
         if (prefs.overlayStyle != Prefs.STYLE_LINE) return
         val ime = imeWin ?: return
         if (before.isBlank() != typed.isBlank() || (line == null && lineWanted())) {
@@ -440,9 +472,9 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         } else renderLine()
     }
 
-    private fun updateTypedQuiet() {
+    private fun readTyped(): String {
         val n = focusedEditable()
-        typed = if (n == null || n.isPassword) "" else nodeText(n)
+        return if (n == null || n.isPassword) "" else nodeText(n)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -854,13 +886,11 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         lastEditable?.let { n ->
             if (runCatching { n.refresh() }.getOrDefault(false) && n.isEditable && n.isVisibleToUser && n.isFocused) return n
         }
-        val roots = buildList {
-            runCatching { rootInActiveWindow }.getOrNull()?.let { add(it) }
-            runCatching { windows }.getOrNull().orEmpty()
-                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-                .sortedByDescending { it.isFocused || it.isActive }
-                .forEach { w -> runCatching { w.root }.getOrNull()?.let { add(it) } }
-        }
+        val roots = runCatching { windows }.getOrNull().orEmpty()
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .sortedByDescending { it.isFocused || it.isActive }
+            .mapNotNull { w -> runCatching { w.root }.getOrNull() }
+            .ifEmpty { listOfNotNull(runCatching { rootInActiveWindow }.getOrNull()) }
         for (r in roots) searchEditable(r)?.let { lastEditable = it; return it }
         return null
     }
@@ -871,7 +901,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         queue.add(root)
         var seen = 0
         val editables = mutableListOf<AccessibilityNodeInfo>()
-        while (queue.isNotEmpty() && seen++ < 1500) {
+        while (queue.isNotEmpty() && seen++ < 800) {
             val n = queue.removeFirst()
             if (n.isEditable && n.isVisibleToUser) {
                 if (n.isFocused) return n
