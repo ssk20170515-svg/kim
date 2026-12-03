@@ -44,6 +44,9 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private var stripAction: TextView? = null
     private var stripLp: WindowManager.LayoutParams? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var retries = 0
+    /** 마지막으로 글을 쓴(포커스를 받은) 입력칸 */
+    private var lastEditable: AccessibilityNodeInfo? = null
 
     private var bubble: TextView? = null
     private var bubbleLp: WindowManager.LayoutParams? = null
@@ -71,12 +74,23 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        event ?: return
+        val type = event.eventType
+        // 글을 쓰는 칸을 기억해 둔다 (입력칸을 바로 못 찾는 앱 대비)
+        if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED || type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            runCatching { event.source }.getOrNull()?.takeIf { it.isEditable }?.let { lastEditable = it }
+        }
         // 글자가 바뀌면 실시간 맞춤법 (키보드가 떠 있을 때만)
-        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-            if (imeTop >= 0 && ::live.isInitialized) live.onTextChanged()
+        if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && imeTop >= 0) {
+            if (::live.isInitialized) live.onTextChanged()
             return
         }
         // 창이 바뀔 때마다 조금 뒤에 키보드 상태를 다시 본다 (짧은 시간에 여러 번 와도 한 번만)
+        scheduleCheck()
+    }
+
+    private fun scheduleCheck() {
+        retries = 4
         handler.removeCallbacks(check)
         handler.postDelayed(check, 120)
     }
@@ -95,9 +109,12 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         override fun run() {
             refresh()
             // 키보드가 보이는 동안은 위치 변화를 놓치지 않게 가끔 다시 확인
+            handler.removeCallbacks(this)
             if (imeTop >= 0) {
-                handler.removeCallbacks(this)
                 handler.postDelayed(this, 800)
+            } else if (retries-- > 0) {
+                // 키보드가 올라오는 중(애니메이션)이라 아직 못 봤을 수 있음 → 조금 뒤 다시
+                handler.postDelayed(this, 350)
             }
         }
     }
@@ -105,7 +122,8 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private fun refresh() {
         val ime = runCatching { windows }.getOrNull()
             ?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-        if (ime == null || ourKeyboardActive() || focusedEditable() == null) {
+        // 입력칸을 찾았는지와 상관없이, 키보드가 보이면 버튼을 띄운다 (앱마다 입력칸 구조가 달라서)
+        if (ime == null || ourKeyboardActive()) {
             imeTop = -1
             removeAll()
             return
@@ -469,8 +487,43 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
 
     // ================= 입력창 글 읽기·바꾸기 =================
 
-    private fun focusedEditable(): AccessibilityNodeInfo? =
-        runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()?.takeIf { it.isEditable }
+    /**
+     * 지금 글을 쓰는 입력칸을 찾는다. 앱마다 달라서 여러 방법을 차례로:
+     * 1) 입력 포커스  2) 방금 글을 쓴 칸  3) 화면의 앱 창들을 훑어서 포커스 있는(또는 하나뿐인) 입력칸
+     */
+    private fun focusedEditable(): AccessibilityNodeInfo? {
+        runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+            ?.let { if (it.isEditable) return it }
+        lastEditable?.let { n ->
+            if (runCatching { n.refresh() }.getOrDefault(false) && n.isEditable && n.isVisibleToUser && n.isFocused) return n
+        }
+        val roots = buildList {
+            runCatching { rootInActiveWindow }.getOrNull()?.let { add(it) }
+            runCatching { windows }.getOrNull().orEmpty()
+                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .sortedByDescending { it.isFocused || it.isActive }
+                .forEach { w -> runCatching { w.root }.getOrNull()?.let { add(it) } }
+        }
+        for (r in roots) searchEditable(r)?.let { lastEditable = it; return it }
+        return null
+    }
+
+    /** 창 안을 훑어서 포커스 있는 입력칸, 없으면 입력칸이 딱 하나일 때 그것 */
+    private fun searchEditable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var seen = 0
+        val editables = mutableListOf<AccessibilityNodeInfo>()
+        while (queue.isNotEmpty() && seen++ < 1500) {
+            val n = queue.removeFirst()
+            if (n.isEditable && n.isVisibleToUser) {
+                if (n.isFocused) return n
+                editables += n
+            }
+            for (i in 0 until n.childCount) runCatching { n.getChild(i) }.getOrNull()?.let { queue.add(it) }
+        }
+        return editables.singleOrNull()
+    }
 
     private fun nodeText(n: AccessibilityNodeInfo): String =
         if (n.isShowingHintText) "" else n.text?.toString().orEmpty()
