@@ -89,6 +89,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         super.onServiceConnected()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         prefs = Prefs(this)
+        note("서비스 시작")
         assist = AssistController(this, this)
         live = LiveFixer(this, this) { renderStrip(it) }
         handler.post(check)
@@ -131,7 +132,12 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
 
     private val check = object : Runnable {
         override fun run() {
-            refresh()
+            try {
+                refresh()
+            } catch (t: Throwable) {
+                android.util.Log.e(TAG, "refresh failed", t)
+                note("오류: ${t.javaClass.simpleName} ${t.message.orEmpty().take(80)}")
+            }
             // 키보드가 보이는 동안은 위치 변화를 놓치지 않게 가끔 다시 확인
             handler.removeCallbacks(this)
             if (imeTop >= 0) {
@@ -148,17 +154,19 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
             ?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         // 입력칸을 찾았는지와 상관없이, 키보드가 보이면 버튼을 띄운다 (앱마다 입력칸 구조가 달라서)
         if (ime == null || ourKeyboardActive()) {
+            if (imeTop >= 0 || lastNote.isEmpty()) note(if (ime == null) "키보드 안 보임" else "맞춤키보드 사용 중이라 숨김")
             imeTop = -1
             removeAll()
             return
         }
         val r = Rect()
         ime.getBoundsInScreen(r)
-        if (r.height() < dp(80)) { imeTop = -1; removeAll(); return }
+        if (r.height() < dp(80)) { note("키보드 창이 너무 작음 ${r.height()}px"); imeTop = -1; removeAll(); return }
         val changed = r.top != imeTop
         imeTop = r.top
         imeRect = Rect(r)
         imeWin = ime
+        note("키보드 감지됨 · ${prefs.overlayStyle} · ${r.width()}x${r.height()}")
         when (prefs.overlayStyle) {
             Prefs.STYLE_LINE -> {
                 removeBubble(); removeBar(); removeStrip()
@@ -171,6 +179,16 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         }
         if (box != null) placeBox()
         if (strip != null) placeStrip()
+    }
+
+    /** 설정 화면에 보여 줄 최근 상태 (바뀔 때만 저장) */
+    private var lastNote = ""
+    private fun note(s: String) {
+        if (s == lastNote) return
+        lastNote = s
+        android.util.Log.d(TAG, s)
+        val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.KOREA).format(java.util.Date())
+        prefs.diag = "$time  $s"
     }
 
     private fun ourKeyboardActive(): Boolean =
@@ -902,4 +920,8 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     override fun isSensitive(): Boolean = focusedEditable()?.isPassword == true
 
     private fun dp(v: Int) = Ui.dp(this, v)
+
+    companion object {
+        private const val TAG = "Matchum"
+    }
 }

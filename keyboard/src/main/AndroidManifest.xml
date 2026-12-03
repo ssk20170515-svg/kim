@@ -20,6 +20,13 @@
             </intent-filter>
         </activity>
 
+        <!-- 써 보기 화면 (입력칸 하나, 키보드가 바로 올라옴) -->
+        <activity
+            android:name=".TryActivity"
+            android:exported="true"
+            android:label="써 보기"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+
         <service
             android:name=".KeyboardService"
             android:exported="true"

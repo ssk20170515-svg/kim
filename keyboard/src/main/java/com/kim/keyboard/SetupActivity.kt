@@ -136,6 +136,9 @@ class SetupActivity : Activity() {
             prefs.iconRatio = -1f
             android.widget.Toast.makeText(this, "키보드를 다시 열면 빈자리로 가요", android.widget.Toast.LENGTH_SHORT).show()
         })
+        c1.addView(button("써 보기 화면 열기", Ui.func) {
+            startActivity(Intent(this, TryActivity::class.java))
+        })
         overlayStatus = text("", 14f, Ui.green)
         c1.addView(overlayStatus)
         box.addView(c1)
@@ -350,7 +353,11 @@ class SetupActivity : Activity() {
 
     private fun refresh() {
         val a11y = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-        overlayStatus.text = if (a11y.contains("$packageName/")) "✓ 켜져 있어요. 아무 앱에서 키보드를 올려 보세요." else ""
+        val on = a11y.contains("$packageName/")
+        val diag = prefs.diag
+        overlayStatus.setTextColor(if (on) Ui.green else Color.parseColor("#FF8A80"))
+        overlayStatus.text = (if (on) "✓ 켜져 있어요. 아무 앱에서 키보드를 올려 보세요." else "✕ 접근성에서 ‘맞춤키보드 버튼’이 꺼져 있어요. 위 버튼으로 켜 주세요.") +
+            if (diag.isNotEmpty()) "\n최근 상태: $diag" else ""
 
         val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
         val enabled = imm.enabledInputMethodList.any { it.packageName == packageName }

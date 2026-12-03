@@ -60,6 +60,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("bar_right", -1)
         set(v) = sp.edit().putInt("bar_right", v).apply()
 
+    /** 떠 있는 버튼 서비스의 최근 상태 (문제 찾기용) */
+    var diag: String
+        get() = sp.getString("diag", "") ?: ""
+        set(v) = sp.edit().putString("diag", v).apply()
+
     val useGemini: Boolean get() = engine == ENGINE_GEMINI && geminiKey.isNotBlank()
 
     var claudeKey: String
