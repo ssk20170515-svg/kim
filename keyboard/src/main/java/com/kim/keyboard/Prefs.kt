@@ -47,7 +47,7 @@ class Prefs(context: Context) {
     /** 키보드 위 버튼 모양: 삼성 키보드 아이콘처럼 / 버튼 줄 / 작은 ✓ 동그라미 */
     var overlayStyle: String
         get() = sp.getString("overlay_style", null)
-            ?: if (sp.getBoolean("always_bar", true)) STYLE_ICON else STYLE_BUBBLE
+            ?: if (sp.getBoolean("always_bar", true)) STYLE_LINE else STYLE_BUBBLE
         set(v) = sp.edit().putString("overlay_style", v).apply()
 
     /** 아이콘 자리: 키보드 너비에서 왼쪽부터의 비율 (0~1). 음수면 자동(빈자리) */
@@ -82,6 +82,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt("bubble_dy", v).apply()
 
     companion object {
+        const val STYLE_LINE = "line"
         const val STYLE_ICON = "icon"
         const val STYLE_BAR = "bar"
         const val STYLE_BUBBLE = "bubble"

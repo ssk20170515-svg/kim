@@ -44,6 +44,7 @@ class SetupActivity : Activity() {
     private lateinit var strictBtn: TextView
     private lateinit var punctOnBtn: TextView
     private lateinit var punctOffBtn: TextView
+    private lateinit var lineBtn: TextView
     private lateinit var iconBtn: TextView
     private lateinit var barBtn: TextView
     private lateinit var bubbleBtn: TextView
@@ -113,15 +114,20 @@ class SetupActivity : Activity() {
         })
         c1.addView(text("버튼 모양", 14f, bold = true).pad(top = 4))
         val shapeRow = LinearLayout(this)
+        val shapeRow2 = LinearLayout(this)
+        lineBtn = button("실시간 줄 (추천)", Ui.func) { setStyle(Prefs.STYLE_LINE) }
         iconBtn = button("키보드 아이콘", Ui.func) { setStyle(Prefs.STYLE_ICON) }
         barBtn = button("버튼 줄", Ui.func) { setStyle(Prefs.STYLE_BAR) }
         bubbleBtn = button("✓ 동그라미", Ui.func) { setStyle(Prefs.STYLE_BUBBLE) }
-        shapeRow.addView(iconBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
-        shapeRow.addView(barBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
-        shapeRow.addView(bubbleBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        shapeRow.addView(lineBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        shapeRow.addView(iconBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        shapeRow2.addView(barBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        shapeRow2.addView(bubbleBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         c1.addView(shapeRow)
+        c1.addView(shapeRow2)
         c1.addView(text(
-            "키보드 아이콘: 삼성 키보드 맨 윗줄(이모티콘·설정 아이콘 줄)의 빈자리에 같은 모양 ✓ 아이콘이 들어가요. 누르면 맞춤법·번역, 옆으로 끌면 자리 옮기기.\n" +
+            "실시간 줄: 글을 쓰기 시작하면 삼성 키보드 맨 윗줄에 내가 쓰는 글이 바로 보이고, 고친 곳은 초록색으로 보여요. [✓][文A][✨] 버튼도 같이. ⌄ 를 누르면 접혀서 삼성 아이콘 줄(이모티콘 등)을 쓸 수 있어요.\n" +
+                "키보드 아이콘: 삼성 키보드 맨 윗줄(이모티콘·설정 아이콘 줄)의 빈자리에 같은 모양 ✓ 아이콘이 들어가요. 누르면 맞춤법·번역, 옆으로 끌면 자리 옮기기.\n" +
                 "버튼 줄: [✓ 맞춤법][文A 번역] 줄이 늘 보여요 (⋮ 를 끌어 옮기기).\n" +
                 "✓ 동그라미: 화면 아무 데나 옮겨 둘 수 있는 작은 버튼.",
             12f, Ui.sub
@@ -296,6 +302,7 @@ class SetupActivity : Activity() {
     private fun setStyle(style: String) {
         prefs.overlayStyle = style
         fun paint(v: TextView, sel: Boolean) { v.background = Ui.round(if (sel) Ui.accent else Ui.func, dp(12).toFloat()) }
+        paint(lineBtn, style == Prefs.STYLE_LINE)
         paint(iconBtn, style == Prefs.STYLE_ICON)
         paint(barBtn, style == Prefs.STYLE_BAR)
         paint(bubbleBtn, style == Prefs.STYLE_BUBBLE)

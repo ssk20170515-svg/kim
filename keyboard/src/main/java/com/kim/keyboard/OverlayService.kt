@@ -58,6 +58,18 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private var barLp: WindowManager.LayoutParams? = null
     private var barPolish: TextView? = null
     private var icon: TextView? = null
+    private var line: LinearLayout? = null
+    private var lineText: TextView? = null
+    private var lineAction: TextView? = null
+    private var linePolish: TextView? = null
+    private var lineLp: WindowManager.LayoutParams? = null
+    /** 사용자가 ⌄ 로 줄을 잠깐 접었는지 (키보드를 다시 열면 풀림) */
+    private var lineHidden = false
+    /** 입력창의 지금 글 (줄에 보여 줄 것) */
+    private var typed = ""
+    private var imeRect = Rect()
+    private var imeWin: AccessibilityWindowInfo? = null
+    private val typedTask = Runnable { updateTyped() }
     private var iconLp: WindowManager.LayoutParams? = null
     private var iconSize = 0
     /** 삼성 키보드 도구 줄의 위치 (마지막으로 찾은 것) */
@@ -92,6 +104,9 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         // 글자가 바뀌면 실시간 맞춤법 (키보드가 떠 있을 때만)
         if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && imeTop >= 0) {
             if (::live.isInitialized) live.onTextChanged()
+            // 줄에 보이는 글은 잠깐 모았다가 한 번에 (글자마다 읽으면 느려서)
+            handler.removeCallbacks(typedTask)
+            handler.postDelayed(typedTask, 60)
             return
         }
         // 창이 바뀔 때마다 조금 뒤에 키보드 상태를 다시 본다 (짧은 시간에 여러 번 와도 한 번만)
@@ -142,10 +157,17 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         if (r.height() < dp(80)) { imeTop = -1; removeAll(); return }
         val changed = r.top != imeTop
         imeTop = r.top
+        imeRect = Rect(r)
+        imeWin = ime
         when (prefs.overlayStyle) {
-            Prefs.STYLE_ICON -> { removeBubble(); removeBar(); showIcon(ime, r) }
-            Prefs.STYLE_BAR -> { removeBubble(); removeIcon(); showBar(changed) }
-            else -> { removeBar(); removeIcon(); showBubble(changed) }
+            Prefs.STYLE_LINE -> {
+                removeBubble(); removeBar(); removeStrip()
+                if (changed && typed.isEmpty()) updateTypedQuiet()
+                if (lineWanted()) { removeIcon(); showLine(ime, r) } else { removeLine(); showIcon(ime, r) }
+            }
+            Prefs.STYLE_ICON -> { removeBubble(); removeBar(); removeLine(); showIcon(ime, r) }
+            Prefs.STYLE_BAR -> { removeBubble(); removeIcon(); removeLine(); showBar(changed) }
+            else -> { removeBar(); removeIcon(); removeLine(); showBubble(changed) }
         }
         if (box != null) placeBox()
         if (strip != null) placeStrip()
@@ -287,15 +309,19 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun showIcon(ime: AccessibilityWindowInfo, imeRect: Rect) {
-        // 도구 줄은 키보드가 처음 뜨거나 크기가 바뀔 때만 찾는다 (글 쓰는 중엔 그 줄에 추천 단어가 떠서)
+    /** 도구 줄은 키보드가 처음 뜨거나 크기가 바뀔 때만 찾는다 (글 쓰는 중엔 그 줄에 추천 단어가 떠서) */
+    private fun scanToolbar(ime: AccessibilityWindowInfo, imeRect: Rect): Toolbar? {
         val now = System.currentTimeMillis()
         if (imeRect != scannedIme || (toolbar == null && now - scannedAt > 1500)) {
             scannedAt = now
             scannedIme = Rect(imeRect)
             toolbar = findToolbar(ime, imeRect) ?: toolbar?.takeIf { it.imeWidth == imeRect.width() }
         }
-        val tb = toolbar?.takeIf { it.imeWidth == imeRect.width() }
+        return toolbar?.takeIf { it.imeWidth == imeRect.width() }
+    }
+
+    private fun showIcon(ime: AccessibilityWindowInfo, imeRect: Rect) {
+        val tb = scanToolbar(ime, imeRect)
         val size = tb?.size ?: dp(40)
         val centerY = tb?.centerY ?: (imeRect.top + dp(26))
         val x = iconX(tb, imeRect, size).coerceIn(0, (screenWidth() - size).coerceAtLeast(0))
@@ -352,7 +378,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
                         val w = imeRect.width().coerceAtLeast(1)
                         prefs.iconRatio = ((lp.x + v.width / 2f - imeRect.left) / w).coerceIn(0f, 1f)
                     } else if (e.actionMasked == MotionEvent.ACTION_UP) {
-                        toggleBox(withButtons = true)
+                        onIconTap()
                     }
                 }
             }
@@ -360,9 +386,159 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         }
     }
 
+    private fun onIconTap() {
+        // 실시간 줄을 접어 둔 상태면 다시 펼치기
+        if (prefs.overlayStyle == Prefs.STYLE_LINE && lineHidden && typed.isNotBlank()) {
+            lineHidden = false
+            refresh()
+            return
+        }
+        toggleBox(withButtons = true)
+    }
+
     private fun removeIcon() {
         icon?.let { runCatching { wm.removeViewImmediate(it) } }
         icon = null; iconLp = null; iconSize = 0
+    }
+
+    // ================= 실시간 줄 (삼성 키보드 맨 윗줄을 덮어서, 쓰는 글과 고친 곳을 바로 보여 줌) =================
+
+    /** 글을 쓰고 있을 때만 줄을 보여 준다. 비어 있으면 삼성 도구 줄(이모티콘 등)을 쓸 수 있게 아이콘만. */
+    private fun lineWanted(): Boolean {
+        if (lineHidden) return false
+        val st = live.state
+        return typed.isNotBlank() || st is LiveFixer.State.Suggest || st is LiveFixer.State.Applied
+    }
+
+    /** 입력창 글을 다시 읽고 줄을 갱신 */
+    private fun updateTyped() {
+        if (imeTop < 0) return
+        val before = typed
+        updateTypedQuiet()
+        if (prefs.overlayStyle != Prefs.STYLE_LINE) return
+        val ime = imeWin ?: return
+        if (before.isBlank() != typed.isBlank() || (line == null && lineWanted())) {
+            if (lineWanted()) { removeIcon(); showLine(ime, imeRect) } else { removeLine(); showIcon(ime, imeRect) }
+        } else renderLine()
+    }
+
+    private fun updateTypedQuiet() {
+        val n = focusedEditable()
+        typed = if (n == null || n.isPassword) "" else nodeText(n)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showLine(ime: AccessibilityWindowInfo, imeRect: Rect) {
+        val tb = scanToolbar(ime, imeRect)
+        // 삼성 도구 줄 높이에 맞춰서 그 줄을 덮는다 (채팅 입력칸은 안 가림)
+        val h = (tb?.let { it.size + dp(10) } ?: dp(46)).coerceIn(dp(40), dp(56))
+        val top = ((tb?.centerY ?: (imeRect.top + h / 2 + dp(2))) - h / 2).coerceAtLeast(imeRect.top)
+        val x = imeRect.left
+        val w = imeRect.width()
+        val y = (top - yOffset).coerceAtLeast(0)
+
+        val existing = line
+        val lp = lineLp
+        if (existing != null && lp != null) {
+            if (lp.x != x || lp.y != y || lp.width != w || lp.height != h) {
+                lp.x = x; lp.y = y; lp.width = w; lp.height = h
+                runCatching { wm.updateViewLayout(existing, lp) }
+            }
+            renderLine()
+            return
+        }
+        val c = this
+        val row = LinearLayout(c).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#FF1E1F22"))
+            setPadding(dp(6), dp(3), dp(4), dp(3))
+        }
+        val t = TextView(c).apply {
+            textSize = 16f
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.START // 끝(지금 쓰는 곳)이 보이게
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener { onLineTap() }
+            setOnLongClickListener { live.dismiss(); true }
+        }
+        row.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        val chipH = h - dp(8)
+        fun add(v: TextView, width: Int = dp(44)) =
+            row.addView(v, LinearLayout.LayoutParams(width, chipH).apply { leftMargin = dp(4) })
+        val action = Ui.chip(c, "바꾸기", Ui.accent) { onLineTap() }.apply { textSize = 13f; visibility = View.GONE }
+        add(action, LinearLayout.LayoutParams.WRAP_CONTENT)
+        add(Ui.chip(c, "✓", Ui.func, Ui.green) { openPanel(); assist.spell(); onPanelChanged() }.apply { textSize = 17f })
+        add(Ui.chip(c, "文A", Ui.func) { openPanel(); assist.translate(null); onPanelChanged() })
+        val pc = Ui.chip(c, "✨", Ui.func, Ui.purple) { openPanel(); assist.polish(); onPanelChanged() }
+        add(pc)
+        // 접기: 삼성 도구 줄(이모티콘·설정)을 쓰고 싶을 때. ✓ 아이콘을 누르면 다시 펼침
+        add(Ui.chip(c, "⌄", Ui.func) {
+            lineHidden = true
+            removeLine()
+            imeWin?.let { showIcon(it, imeRect) }
+        }.apply { textSize = 18f })
+
+        val p = overlayParams(w).apply {
+            height = h
+            this.x = x
+            this.y = y
+        }
+        line = row; lineText = t; lineAction = action; linePolish = pc; lineLp = p
+        renderLine()
+        wm.addView(row, p)
+        row.post { calibrate(row, p) { (top - yOffset).coerceAtLeast(0) } }
+    }
+
+    private fun onLineTap() {
+        when (live.state) {
+            is LiveFixer.State.Suggest -> live.applySuggestion()
+            is LiveFixer.State.Applied -> live.undo()
+            else -> {}
+        }
+    }
+
+    /** 줄 내용: 쓰는 글 / 검사 중 … / 고친 글(초록) + 바꾸기·되돌리기 */
+    private fun renderLine() {
+        if (prefs.overlayStyle != Prefs.STYLE_LINE || imeTop < 0) return
+        val st = live.state
+        if (line == null) {
+            // 고칠 게 생겼는데 줄이 접혀 있지 않으면 바로 펼침
+            if (lineWanted()) imeWin?.let { removeIcon(); showLine(it, imeRect) }
+            return
+        }
+        val t = lineText ?: return
+        val action = lineAction ?: return
+        linePolish?.visibility = if (assist.engine.aiOn) View.VISIBLE else View.GONE
+        action.visibility = View.GONE
+        when (st) {
+            is LiveFixer.State.Suggest -> {
+                t.text = SpannableStringBuilder("✓ ").append(highlight(st.original, st.fixed))
+                t.setTextColor(Color.WHITE)
+                action.text = "바꾸기"; action.visibility = View.VISIBLE
+            }
+            is LiveFixer.State.Applied -> {
+                t.text = SpannableStringBuilder("고쳤어요  ").append(highlight(st.original, st.fixed))
+                t.setTextColor(Color.WHITE)
+                action.text = "되돌리기"; action.visibility = View.VISIBLE
+            }
+            is LiveFixer.State.Checking -> {
+                t.text = oneLine(typed) + "  …"
+                t.setTextColor(Ui.sub)
+            }
+            is LiveFixer.State.Paused -> { t.text = st.message; t.setTextColor(Ui.sub) }
+            else -> {
+                t.text = if (typed.isBlank()) (if (live.enabled) "쓰다가 멈추면 맞춤법을 바로 고쳐요" else "") else oneLine(typed)
+                t.setTextColor(if (typed.isBlank()) Color.parseColor("#6E7076") else Color.parseColor("#E6E7EA"))
+            }
+        }
+    }
+
+    private fun oneLine(s: String) = s.replace('\n', ' ').let { if (it.length > 200) it.takeLast(200) else it }
+
+    private fun removeLine() {
+        line?.let { runCatching { wm.removeViewImmediate(it) } }
+        line = null; lineText = null; lineAction = null; linePolish = null; lineLp = null
     }
 
     // ================= 늘 보이는 버튼 줄 (키보드 맨 윗줄 오른쪽에 겹쳐서) =================
@@ -543,6 +719,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         removeBubble()
         removeBar()
         removeIcon()
+        removeLine()
+        lineHidden = false
+        typed = ""
+        handler.removeCallbacks(typedTask)
     }
 
     override fun onPanelChanged() {
@@ -555,6 +735,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     // ================= 실시간 맞춤법 줄 (키보드 맨 위에 겹쳐서) =================
 
     private fun renderStrip(st: LiveFixer.State) {
+        if (prefs.overlayStyle == Prefs.STYLE_LINE) { renderLine(); return }
         if (imeTop < 0 || st is LiveFixer.State.Idle || st is LiveFixer.State.Checking) { removeStrip(); return }
         val v = strip ?: createStrip()
         val t = stripText ?: return
