@@ -121,7 +121,7 @@ class SetupActivity : Activity() {
         cS.addView(shapeRow)
         cS.addView(shapeRow2)
         cS.addView(text(
-            "실시간 줄: 글을 쓰기 시작하면 삼성 키보드 맨 윗줄에 내가 쓰는 글이 바로 보이고, 고친 곳은 초록색으로 보여요. ⌄ 를 누르면 접혀서 삼성 아이콘 줄(이모티콘 등)을 쓸 수 있어요.\n" +
+            "실시간 줄: 글을 쓰기 시작하면 삼성 키보드 맨 윗줄에 내가 쓰는 글이 바로 보이고, 고친 곳은 초록색으로 보여요. 글을 안 쓸 때는 아무것도 안 띄워요. ⌄ 를 누르면 접혀서 삼성 아이콘 줄(이모티콘 등)을 쓸 수 있고, 글을 보내면 다시 나와요.\n" +
                 "✓ 아이콘만: 맨 윗줄 빈자리에 ✓ 아이콘만. 누르면 맞춤법·번역, 옆으로 끌면 자리 옮기기.\n" +
                 "버튼 줄: [✓ 맞춤법][文A 번역] 줄이 늘 보여요.\n" +
                 "✓ 동그라미: 화면 아무 데나 옮겨 둘 수 있는 작은 버튼.",
@@ -155,7 +155,7 @@ class SetupActivity : Activity() {
         ).pad(bottom = 10))
         val seg = LinearLayout(this)
         freeBtn = button("기본", Ui.func) { setEngine(Prefs.ENGINE_FREE) }
-        geminiBtn = button("Gemini", Ui.func) { setEngine(Prefs.ENGINE_GEMINI) }
+        geminiBtn = button("Gemini (무료)", Ui.func) { setEngine(Prefs.ENGINE_GEMINI) }
         seg.addView(freeBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
         seg.addView(geminiBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         c3.addView(seg)
@@ -182,7 +182,7 @@ class SetupActivity : Activity() {
 
         // Gemini
         geminiBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        geminiBox.addView(text("Gemini API 키 (무료)", 14f, bold = true).pad(top = 8))
+        geminiBox.addView(text("Google Gemini API 키 (무료 버전)", 14f, bold = true).pad(top = 8))
         keyField = field("AIza… 로 시작하는 키", prefs.geminiKey, password = true)
         geminiBox.addView(keyField)
         geminiBox.addView(button("무료 API 키 받기 (Google AI Studio)", Ui.func) {
@@ -194,7 +194,7 @@ class SetupActivity : Activity() {
         geminiBox.addView(modelField)
         geminiBox.addView(button("저장하고 테스트") { saveAndTest() })
         // 무료 키인지 확인
-        geminiBox.addView(text("무료 키인지 확인", 14f, bold = true).pad(top = 8))
+        geminiBox.addView(text("요금제", 14f, bold = true).pad(top = 8))
         tierStatus = text("", 13f, Ui.sub).pad(bottom = 6)
         geminiBox.addView(tierStatus)
         geminiBox.addView(button("AI Studio 에서 확인하기", Ui.func) {
@@ -322,7 +322,8 @@ class SetupActivity : Activity() {
         val diag = prefs.diag
         statusBig.setTextColor(if (on) Ui.green else Color.parseColor("#FF8A80"))
         statusBig.text = if (on) "✓ 켜져 있어요" else "✕ 꺼져 있어요"
-        overlayStatus.text = (if (on) "아무 앱에서 삼성 키보드를 올려 보세요. 맨 윗줄에 ✓ 가 보여요." else "아래 버튼을 눌러 ‘맞춤키보드 버튼’을 켜 주세요. 켜야 삼성 키보드 위에 나와요.") +
+        overlayStatus.text = (if (on) "아무 앱에서 삼성 키보드로 글을 써 보세요. 맨 윗줄에 쓰는 글과 고친 곳이 보여요." else "아래 버튼을 눌러 ‘맞춤키보드 버튼’을 켜 주세요. 켜야 삼성 키보드 위에 나와요.") +
+            "\n" + engineLabel() +
             if (on && diag.isNotEmpty()) "\n최근 상태: $diag" else ""
         offBox.visibility = if (on) View.GONE else View.VISIBLE
 
@@ -336,18 +337,29 @@ class SetupActivity : Activity() {
         geminiBox.visibility = if (e == Prefs.ENGINE_GEMINI) View.VISIBLE else View.GONE
         styleBox.visibility = if (e != Prefs.ENGINE_FREE) View.VISIBLE else View.GONE
         testStatus.text = ""
+        refresh()
+    }
+
+    /** 지금 쓰는 엔진 한 줄 (첫 화면에 늘 보임) */
+    private fun engineLabel(): String = when {
+        prefs.useGemini -> "엔진: Google Gemini API · 무료 버전 (…${prefs.geminiKey.takeLast(4)})"
+        prefs.engine == Prefs.ENGINE_GEMINI -> "엔진: Gemini 키가 없어서 기본 엔진(무료)으로 고쳐요"
+        else -> "엔진: 기본 (네이버·구글 무료)"
     }
 
     private fun showTier() {
         val key = prefs.geminiKey
         tierStatus.setTextColor(Ui.sub)
         tierStatus.text = when {
-            key.isBlank() -> "키를 넣으면 여기서 확인할 수 있어요."
+            key.isBlank() -> "키를 넣으면 여기에 요금제가 보여요."
             prefs.geminiTier == "free" -> {
                 tierStatus.setTextColor(Ui.green)
-                "✓ 무료 키예요 (…${key.takeLast(4)}). 구글이 ‘무료 등급 한도’라고 알려 왔어요. 돈이 나가지 않아요."
+                "✓ Google API 무료 버전 (…${key.takeLast(4)})\n구글이 ‘무료 등급’이라고 확인해 줬어요. 돈이 나가지 않아요."
             }
-            else -> "지금 넣은 키: …${key.takeLast(4)}\n아직 자동으로 확인되지 않았어요 (무료 한도에 한 번 닿으면 여기 ‘무료 키’로 표시돼요). 바로 알고 싶으면 아래 버튼으로 확인하세요."
+            else -> {
+                tierStatus.setTextColor(Ui.green)
+                "✓ Google API 무료 버전 (…${key.takeLast(4)})\nAI Studio 에서 결제를 연결하지 않은 키는 무료예요. 결제를 연결한 적이 있으면 아래 버튼으로 확인하세요."
+            }
         }
     }
 
@@ -365,7 +377,7 @@ class SetupActivity : Activity() {
             }
             runOnUiThread {
                 Gemini.tierHint?.let { prefs.geminiTier = it; Gemini.tierHint = null }
-                showTier()
+                refresh()
                 r.onSuccess {
                     testStatus.setTextColor(Ui.green)
                     testStatus.text = "✓ 키 정상! (모델: ${Gemini.lastModel})\n고친 예시: $it"

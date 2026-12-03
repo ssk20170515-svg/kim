@@ -182,7 +182,9 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
             Prefs.STYLE_LINE -> {
                 removeBubble(); removeBar(); removeStrip()
                 if (changed && typed.isEmpty()) updateTyped()
-                if (lineWanted()) { removeIcon(); showLine(ime, r) } else { removeLine(); showIcon(ime, r) }
+                // 글을 쓸 때만 줄을 띄움. 안 쓸 때는 아무것도 안 띄워서 삼성 도구 줄을 그대로 둠
+                removeIcon()
+                if (lineWanted()) showLine(ime, r) else removeLine()
             }
             Prefs.STYLE_ICON -> { removeBubble(); removeBar(); removeLine(); showIcon(ime, r) }
             Prefs.STYLE_BAR -> { removeBubble(); removeIcon(); removeLine(); showBar(changed) }
@@ -445,7 +447,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
 
     // ================= 실시간 줄 (삼성 키보드 맨 윗줄을 덮어서, 쓰는 글과 고친 곳을 바로 보여 줌) =================
 
-    /** 글을 쓰고 있을 때만 줄을 보여 준다. 비어 있으면 삼성 도구 줄(이모티콘 등)을 쓸 수 있게 아이콘만. */
+    /** 글을 쓰고 있을 때만 줄을 보여 준다. 비어 있으면 아무것도 안 띄워서 삼성 도구 줄(이모티콘 등)을 그대로 씀. */
     private fun lineWanted(): Boolean {
         if (lineHidden) return false
         val st = live.state
@@ -473,8 +475,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         typed = t
         if (prefs.overlayStyle != Prefs.STYLE_LINE) return
         val ime = imeWin ?: return
+        // 글을 다 지우거나 보내면 접어 둔 줄을 다음 글부터 다시 보여 줌
+        if (typed.isBlank()) lineHidden = false
         if (before.isBlank() != typed.isBlank() || (line == null && lineWanted())) {
-            if (lineWanted()) { removeIcon(); showLine(ime, imeRect) } else { removeLine(); showIcon(ime, imeRect) }
+            if (lineWanted()) showLine(ime, imeRect) else removeLine()
         } else renderLine()
     }
 
@@ -539,11 +543,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         add(Ui.chip(c, "文A", Ui.func) { openPanel(); assist.translate(null); onPanelChanged() })
         val pc = Ui.chip(c, "✨", Ui.func, Ui.purple) { openPanel(); assist.polish(); onPanelChanged() }
         add(pc)
-        // 접기: 삼성 도구 줄(이모티콘·설정)을 쓰고 싶을 때. ✓ 아이콘을 누르면 다시 펼침
+        // 접기: 삼성 도구 줄(이모티콘·설정)을 쓰고 싶을 때. 글을 보내거나 키보드를 다시 열면 다시 나옴
         add(Ui.chip(c, "⌄", Ui.func) {
             lineHidden = true
             removeLine()
-            imeWin?.let { showIcon(it, imeRect) }
         }.apply { textSize = 18f })
 
         val p = overlayParams(w).apply {
@@ -571,7 +574,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         val st = live.state
         if (line == null) {
             // 고칠 게 생겼는데 줄이 접혀 있지 않으면 바로 펼침
-            if (lineWanted()) imeWin?.let { removeIcon(); showLine(it, imeRect) }
+            if (lineWanted()) imeWin?.let { showLine(it, imeRect) }
             return
         }
         val t = lineText ?: return
@@ -593,7 +596,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
                 action.text = "되돌리기"; action.visibility = View.VISIBLE
             }
             is LiveFixer.State.Checking -> {
-                t.text = oneLine(typed) + "  …"
+                t.text = oneLine(typed) + if (assist.engine.aiOn) "  · Gemini 무료 검사 중…" else "  …"
                 t.setTextColor(Ui.sub)
             }
             is LiveFixer.State.Paused -> { t.text = st.message; t.setTextColor(Ui.sub) }

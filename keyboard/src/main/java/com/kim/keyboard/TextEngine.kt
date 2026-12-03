@@ -12,7 +12,7 @@ class TextEngine(context: Context) {
 
     /** Gemini 를 쓰는 중인지 */
     val aiOn: Boolean get() = prefs.useGemini
-    private val aiName = "Gemini"
+    private val aiName = "Google Gemini 무료"
     val maxLength: Int get() = if (aiOn) 4000 else TextTools.MAX_SPELL
 
     /** [live] = 실시간 검사 (여러 모델에 번갈아 보내서 한도에 안 걸리게) */
