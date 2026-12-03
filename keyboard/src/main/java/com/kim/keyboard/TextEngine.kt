@@ -59,6 +59,14 @@ class TextEngine(context: Context) {
     }
 
     private fun ai(system: String, text: String, live: Boolean = false): String {
+        try {
+            return aiCall(system, text, live)
+        } finally {
+            Gemini.tierHint?.let { prefs.geminiTier = it; Gemini.tierHint = null }
+        }
+    }
+
+    private fun aiCall(system: String, text: String, live: Boolean): String {
         val out = if (prefs.useClaude) {
             Claude.generate(prefs.claudeKey, prefs.claudeModel, system, text)
         } else {

@@ -62,6 +62,9 @@ object Gemini {
     /** 모든 모델이 한도에 닿았을 때. [waitMs] 뒤에 다시 하면 됨 */
     class Busy(val waitMs: Long) : IOException("잠시 후 다시 검사해요")
 
+    /** 구글이 한도 초과(429)를 알려 줄 때 '무료 등급(free tier)' 한도라고 하면 "free" → 무료 키 확인 */
+    @Volatile var tierHint: String? = null
+
     @Synchronized private fun pickModel(first: String, now: Long): String? {
         val list = (listOf(first) + LIVE_MODELS).distinct().filter { it !in dead }
         for (k in list.indices) {
@@ -133,6 +136,7 @@ object Gemini {
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
+                if (code == 429 && (raw.contains("free_tier", true) || raw.contains("FreeTier", true))) tierHint = "free"
                 val msg = runCatching { JSONObject(raw).getJSONObject("error").optString("message") }.getOrNull()
                 throw HttpError(code, friendlyError(code, msg))
             }

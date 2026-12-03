@@ -13,7 +13,16 @@ class Prefs(context: Context) {
 
     var geminiKey: String
         get() = sp.getString("gemini_key", "") ?: ""
-        set(v) = sp.edit().putString("gemini_key", v.trim()).apply()
+        set(v) {
+            // 키가 바뀌면 무료 확인 결과도 처음부터
+            if (v.trim() != geminiKey) sp.edit().putString("gemini_tier", "").apply()
+            sp.edit().putString("gemini_key", v.trim()).apply()
+        }
+
+    /** "" = 아직 모름, "free" = 구글이 무료 등급이라고 알려 옴 */
+    var geminiTier: String
+        get() = sp.getString("gemini_tier", "") ?: ""
+        set(v) = sp.edit().putString("gemini_tier", v).apply()
 
     var geminiModel: String
         get() = sp.getString("gemini_model", DEFAULT_MODEL)?.ifBlank { DEFAULT_MODEL } ?: DEFAULT_MODEL

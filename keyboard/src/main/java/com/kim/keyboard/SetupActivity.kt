@@ -36,6 +36,7 @@ class SetupActivity : Activity() {
     private lateinit var keyField: EditText
     private lateinit var modelField: EditText
     private lateinit var testStatus: TextView
+    private lateinit var tierStatus: TextView
     private lateinit var keepBtn: TextView
     private lateinit var liveOnBtn: TextView
     private lateinit var liveOffBtn: TextView
@@ -199,6 +200,20 @@ class SetupActivity : Activity() {
         modelField = field(Prefs.DEFAULT_MODEL, prefs.geminiModel, password = false)
         geminiBox.addView(modelField)
         geminiBox.addView(button("저장하고 테스트") { saveAndTest() })
+        // 무료 키인지 확인
+        geminiBox.addView(text("무료 키인지 확인", 14f, bold = true).pad(top = 8))
+        tierStatus = text("", 13f, Ui.sub).pad(bottom = 6)
+        geminiBox.addView(tierStatus)
+        geminiBox.addView(button("AI Studio 에서 확인하기", Ui.func) {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
+        })
+        geminiBox.addView(text(
+            "열리는 API 키 목록에서 끝 4자리가 같은 키를 찾아 그 줄의 요금제(Plan) 표시를 보세요.\n" +
+                "• ‘Free’(무료) 라고 나오거나 ‘결제 설정(Set up billing)’ 버튼이 있으면 → 무료 키예요. 돈이 나가지 않아요.\n" +
+                "• ‘Tier 1’·‘Paid’(유료) 라고 나오면 → 결제가 연결된 키라서 쓴 만큼 청구돼요.\n" +
+                "· Gemini 프리미엄 구독과는 따로예요. 구독 중이어도 결제를 따로 연결하지 않았으면 무료 키예요.",
+            12f, Ui.sub
+        ).pad(bottom = 8))
         c3.addView(geminiBox)
 
         // Claude
@@ -333,6 +348,7 @@ class SetupActivity : Activity() {
     }
 
     private fun refresh() {
+        showTier()
         val a11y = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
         val on = a11y.contains("$packageName/")
         val diag = prefs.diag
@@ -355,6 +371,19 @@ class SetupActivity : Activity() {
         claudeBox.visibility = if (e != Prefs.ENGINE_FREE) View.VISIBLE else View.GONE
         styleBox.visibility = if (e != Prefs.ENGINE_FREE) View.VISIBLE else View.GONE
         testStatus.text = ""
+    }
+
+    private fun showTier() {
+        val key = prefs.geminiKey
+        tierStatus.setTextColor(Ui.sub)
+        tierStatus.text = when {
+            key.isBlank() -> "키를 넣으면 여기서 확인할 수 있어요."
+            prefs.geminiTier == "free" -> {
+                tierStatus.setTextColor(Ui.green)
+                "✓ 무료 키예요 (…${key.takeLast(4)}). 구글이 ‘무료 등급 한도’라고 알려 왔어요. 돈이 나가지 않아요."
+            }
+            else -> "지금 넣은 키: …${key.takeLast(4)}\n아직 자동으로 확인되지 않았어요 (무료 한도에 한 번 닿으면 여기 ‘무료 키’로 표시돼요). 바로 알고 싶으면 아래 버튼으로 확인하세요."
+        }
     }
 
     private fun setClaudeModel(m: String) {
@@ -398,6 +427,8 @@ class SetupActivity : Activity() {
                 Gemini.generate(key, model, TextEngine.spellPrompt(prefs.keepTone, prefs.fixPunct), "오늘 넘 피곤햇어용 ㅋㅋㅋ 낼 연락할께~")
             }
             runOnUiThread {
+                Gemini.tierHint?.let { prefs.geminiTier = it; Gemini.tierHint = null }
+                showTier()
                 r.onSuccess {
                     testStatus.setTextColor(Ui.green)
                     testStatus.text = "✓ 키 정상! (모델: ${Gemini.lastModel})\n고친 예시: $it"
