@@ -28,7 +28,7 @@ import kotlin.math.abs
 
 /**
  * 삼성 키보드(또는 다른 아무 키보드) 위에 떠 있는 버튼.
- * 기본: 키보드 맨 윗줄 오른쪽에 [✓ 맞춤법][文A 번역][✨ 다듬기] 줄이 늘 보임 (채팅 입력칸을 가리지 않게).
+ * 기본: 글을 쓰면 키보드 맨 윗줄에 쓰는 글과 [✓ 맞춤법][文A 번역][말투] 버튼이 보임.
  * 설정에서 바꾸면 예전처럼 작은 ✓ 동그라미 하나만.
  * 누르면 맞춤법·번역·다듬기 창을 키보드 바로 위에 띄운다.
  * 입력창의 글은 접근성 기능으로 읽고 바꾼다.
@@ -589,8 +589,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         add(action, LinearLayout.LayoutParams.WRAP_CONTENT)
         add(Ui.chip(c, "✓", Ui.func, Ui.green) { openPanel(); assist.spell(); onPanelChanged() }.apply { textSize = 17f })
         add(Ui.chip(c, "文A", Ui.func) { openPanel(); assist.translate(null); onPanelChanged() })
-        val pc = Ui.chip(c, "✨", Ui.func, Ui.purple) { openPanel(); assist.polish(); onPanelChanged() }
-        add(pc)
+        // 말투: 공손하게 / 딱딱하게 / 다듬기 (지난번에 고른 걸로 바로, 결과 아래에서 바꾸기)
+        val pc = Ui.chip(c, "말투", Ui.func, Ui.purple) { openPanel(); assist.restyle(); onPanelChanged() }
+            .apply { textSize = 13f; setPadding(dp(8), 0, dp(8), 0) }
+        add(pc, LinearLayout.LayoutParams.WRAP_CONTENT)
         // 접기: 삼성 도구 줄(이모티콘·설정)을 쓰고 싶을 때. 글을 보내거나 키보드를 다시 열면 다시 나옴
         add(Ui.chip(c, "⌄", Ui.func) {
             lineHidden = true
@@ -702,7 +704,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         fun add(v: TextView) = row.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, h - dp(4)).apply { leftMargin = dp(3) })
         add(chip("✓ 맞춤법", Ui.green) { assist.spell() })
         add(chip("文A 번역", Color.WHITE) { assist.translate(null) })
-        val pc = chip("✨ 다듬기", Ui.purple) { assist.polish() }
+        val pc = chip("말투", Ui.purple) { assist.restyle() }
         pc.visibility = if (assist.engine.aiOn) View.VISIBLE else View.GONE
         add(pc)
 
@@ -797,7 +799,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         fun add(v: TextView) = row.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(4) })
         add(Ui.chip(c, "✓ 맞춤법", Ui.func, Ui.green) { assist.spell() }.apply { textSize = 13f })
         add(Ui.chip(c, "文A 번역", Ui.func) { assist.translate(null) }.apply { textSize = 13f })
-        val pc = Ui.chip(c, "✨ 다듬기", Ui.func, Ui.purple) { assist.polish() }.apply { textSize = 13f }
+        val pc = Ui.chip(c, "말투", Ui.func, Ui.purple) { assist.restyle() }.apply { textSize = 13f }
         pc.visibility = if (assist.engine.aiOn) View.VISIBLE else View.GONE
         add(pc)
         row.addView(Ui.chip(c, "✕", Ui.func) { removeBox() }, LinearLayout.LayoutParams(dp(36), dp(36)))

@@ -77,6 +77,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt("bar_right", v).apply()
 
     /** 떠 있는 버튼 서비스의 최근 상태 (문제 찾기용) */
+    /** 마지막으로 고른 말투 바꾸기 (polite / formal / polish) */
+    var lastStyle: String
+        get() = sp.getString("last_style", "polite") ?: "polite"
+        set(v) = sp.edit().putString("last_style", v).apply()
+
     var diag: String
         get() = sp.getString("diag", "") ?: ""
         set(v) = sp.edit().putString("diag", v).apply()

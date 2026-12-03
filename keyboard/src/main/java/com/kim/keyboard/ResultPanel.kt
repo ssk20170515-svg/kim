@@ -23,7 +23,8 @@ class ResultPanel(context: Context, private val listener: Listener) : LinearLayo
         fun onClose()
         fun onCopy()
         fun onApply()
-        fun onLang(code: String)
+        /** 결과 아래 버튼 (번역 언어 또는 말투) */
+        fun onChip(code: String)
     }
 
     private val title = TextView(context)
@@ -114,7 +115,7 @@ class ResultPanel(context: Context, private val listener: Listener) : LinearLayo
         if (langs != null) {
             langScroll.visibility = VISIBLE
             for ((code, name) in langs) {
-                val c = Ui.chip(context, name, if (code == selected) Ui.accent else Ui.func) { listener.onLang(code) }
+                val c = Ui.chip(context, name, if (code == selected) Ui.accent else Ui.func) { listener.onChip(code) }
                 c.textSize = 13f
                 langRow.addView(c, LayoutParams(LayoutParams.WRAP_CONTENT, dp(30)).apply { rightMargin = dp(4) })
             }

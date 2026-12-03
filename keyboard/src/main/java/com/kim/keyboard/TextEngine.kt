@@ -57,9 +57,14 @@ class TextEngine(context: Context) {
         return Result(r.text, "번역 · $from$targetName")
     }
 
-    fun polish(text: String): Result {
-        val out = ai(POLISH_PROMPT, text)
-        return Result(out, "다듬기 ($aiName)")
+    /** 말투 바꾸기: polite = 공손하게, formal = 딱딱하게(격식), 그 밖 = 다듬기 */
+    fun restyle(text: String, style: String): Result {
+        val (prompt, name) = when (style) {
+            STYLE_POLITE -> POLITE_PROMPT to "공손하게"
+            STYLE_FORMAL -> FORMAL_PROMPT to "딱딱하게"
+            else -> POLISH_PROMPT to "다듬기"
+        }
+        return Result(ai(prompt, JamoFix.repair(text), fast = true), "$name ($aiName)")
     }
 
     private fun ai(system: String, text: String, live: Boolean = false, fast: Boolean = false): String {
@@ -83,6 +88,10 @@ class TextEngine(context: Context) {
     }
 
     companion object {
+        const val STYLE_POLITE = "polite"
+        const val STYLE_FORMAL = "formal"
+        const val STYLE_POLISH = "polish"
+
         /** 설정에 맞는 맞춤법 지시문 */
         fun spellPrompt(keepTone: Boolean, punct: Boolean): String {
             val base = if (keepTone) SPELL_PROMPT else SPELL_STRICT_PROMPT
@@ -165,6 +174,31 @@ class TextEngine(context: Context) {
 너는 메신저 대화 번역가다. 메시지를 {LANG}로 번역해라.
 친구·지인과 채팅하듯 자연스러운 말투로 옮기고, 원문의 존댓말/반말 수준과 감정을 살려라.
 직역투를 피하고 그 언어 사람들이 실제로 채팅에서 쓰는 표현을 써라.$COMMON""".trimIndent()
+
+        val POLITE_PROMPT = """
+너는 메신저 메시지 말투 바꾸기 도우미다.
+메시지를 윗사람이나 처음 연락하는 사람에게 보내도 될 만큼 공손하고 부드러운 존댓말로 바꿔라.
+  - 뜻과 내용은 그대로 두고, 해요체(~요)를 기본으로 하되 필요하면 ~습니다를 자연스럽게 섞어라.
+  - 반말·명령조는 부탁하는 말로 (줘 → 주실 수 있을까요?, 해 → 해 주세요).
+  - ㅋㅋ ㅎㅎ ㅠㅠ 같은 표현과 줄임말(낼, 넘, 걍)은 빼거나 풀어 써라. 이모지는 빼라.
+  - 맞춤법·띄어쓰기도 바르게 고치고, 원문보다 많이 길게 만들지 마라.
+예시
+입력: 낼 회의 몇시야? 자료 좀 보내줘
+출력: 내일 회의 몇 시인가요? 자료 좀 보내 주실 수 있을까요?
+입력: 알겟어 ㅋㅋ 이따 연락할께
+출력: 알겠습니다. 이따가 연락드릴게요.$COMMON""".trimIndent()
+
+        val FORMAL_PROMPT = """
+너는 메신저 메시지 말투 바꾸기 도우미다.
+메시지를 회사·공식 연락에 쓰는 딱딱하고 격식 있는 문체로 바꿔라.
+  - 뜻과 내용은 그대로 두고, 하십시오체(~습니다, ~입니까, ~하시기 바랍니다)로 써라.
+  - 감정 표현, ㅋㅋ ㅎㅎ ㅠㅠ, 이모지, 줄임말, 구어체는 모두 빼고 표준어로 써라.
+  - 맞춤법·띄어쓰기·문장부호(문장 끝 마침표 포함)를 바르게 하고, 간결하게 써라.
+예시
+입력: 낼 회의 몇시야? 자료 좀 보내줘
+출력: 내일 회의는 몇 시입니까? 관련 자료를 보내 주시기 바랍니다.
+입력: 알겟어 ㅋㅋ 이따 연락할께
+출력: 알겠습니다. 이후에 연락드리겠습니다.$COMMON""".trimIndent()
 
         val POLISH_PROMPT = """
 너는 메신저 메시지 다듬기 도우미다.

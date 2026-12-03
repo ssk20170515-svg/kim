@@ -34,10 +34,19 @@ class AssistController(private val context: Context, private val target: Target)
     private var pendingResult: String? = null
     private var lastSnap: Snapshot? = null
 
+    private val prefs = Prefs(context)
+    /** 결과 아래 버튼이 번역 언어인지 말투인지 */
+    private var chipsAreStyles = false
+
+    /** AI 엔진이 있으면 맞춤법 결과 아래에 말투 버튼도 보여 줌 */
+    private fun styleChips() = if (engine.aiOn) STYLES else null
+
     fun spell() = run("맞춤법 검사 중…", null) { snap ->
         val r = engine.spell(snap.text)
-        if (r.text == snap.text) Out.Message("✓ 맞춤법 오류가 없어요", snap.text)
-        else Out.Show(r.title, r.text, null, null, original = snap.text)
+        if (r.text == snap.text) {
+            if (engine.aiOn) Out.Show("✓ 맞춤법 오류가 없어요 · 아래에서 말투 바꾸기", snap.text, STYLES, null, styles = true)
+            else Out.Message("✓ 맞춤법 오류가 없어요", snap.text)
+        } else Out.Show(r.title, r.text, styleChips(), null, original = snap.text, styles = true)
     }
 
     fun translate(targetLang: String?, again: Boolean = false) {
@@ -50,15 +59,19 @@ class AssistController(private val context: Context, private val target: Target)
         }
     }
 
-    fun polish() {
+    /** 말투 바꾸기. [style] 이 없으면 지난번에 고른 것 (처음엔 공손하게) */
+    fun restyle(style: String? = null, again: Boolean = false) {
         if (!engine.aiOn) {
-            panel?.showMessage("다듬기는 AI 엔진이 필요해요", "맞춤키보드 앱 → AI 엔진에서 Gemini 키를 넣어 주세요 (무료).")
+            panel?.showMessage("말투 바꾸기는 AI 엔진이 필요해요", "맞춤키보드 앱 → AI 엔진에서 Gemini 키를 넣어 주세요 (무료).")
             target.onPanelChanged()
             return
         }
-        run("다듬는 중…", null) { snap ->
-            val r = engine.polish(snap.text)
-            Out.Show(r.title, r.text, null, null, original = snap.text)
+        val s = style ?: prefs.lastStyle
+        prefs.lastStyle = s
+        val label = STYLES.firstOrNull { it.first == s }?.second ?: "말투"
+        run("$label 바꾸는 중…", if (again) lastSnap else null) { snap ->
+            val r = engine.restyle(snap.text, s)
+            Out.Show(r.title, r.text, STYLES, s, styles = true)
         }
     }
 
@@ -66,7 +79,7 @@ class AssistController(private val context: Context, private val target: Target)
         class Message(val title: String, val body: String) : Out()
         class Show(
             val title: String, val body: String, val langs: List<Pair<String, String>>?, val selected: String?,
-            val original: String? = null,
+            val original: String? = null, val styles: Boolean = false,
         ) : Out()
     }
 
@@ -101,6 +114,7 @@ class AssistController(private val context: Context, private val target: Target)
                     when (out) {
                         is Out.Message -> panel.showMessage(out.title, out.body)
                         is Out.Show -> {
+                            chipsAreStyles = out.styles
                             pendingSnap = snap
                             pendingResult = out.body
                             panel.showResult(out.title, out.body, out.body != snap.text, out.langs, out.selected, out.original)
@@ -136,7 +150,17 @@ class AssistController(private val context: Context, private val target: Target)
         target.onPanelChanged()
     }
 
-    override fun onLang(code: String) = translate(code, again = true)
+    override fun onChip(code: String) {
+        if (chipsAreStyles) restyle(code, again = true) else translate(code, again = true)
+    }
+
+    companion object {
+        val STYLES = listOf(
+            TextEngine.STYLE_POLITE to "공손하게",
+            TextEngine.STYLE_FORMAL to "딱딱하게",
+            TextEngine.STYLE_POLISH to "✨ 다듬기",
+        )
+    }
 
     fun shutdown() = worker.shutdownNow()
 }
