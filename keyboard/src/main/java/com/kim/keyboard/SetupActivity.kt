@@ -44,6 +44,7 @@ class SetupActivity : Activity() {
     private lateinit var strictBtn: TextView
     private lateinit var punctOnBtn: TextView
     private lateinit var punctOffBtn: TextView
+    private lateinit var iconBtn: TextView
     private lateinit var barBtn: TextView
     private lateinit var bubbleBtn: TextView
     private lateinit var ndOnBtn: TextView
@@ -97,7 +98,7 @@ class SetupActivity : Activity() {
 
         // ---------- 방법 1: 삼성 키보드 위에 ----------
         val c1 = card("방법 1 · 삼성 키보드 그대로 쓰기 (추천)")
-        c1.addView(text("지금 쓰는 삼성 키보드가 올라오면 맨 윗줄에 [✓ 맞춤법][文A 번역] 버튼이 떠요.", 14f, Ui.sub).pad(bottom = 10))
+        c1.addView(text("지금 쓰는 삼성 키보드가 올라오면 맨 윗줄(이모티콘·설정 아이콘 줄)에 ✓ 아이콘이 생겨요.", 14f, Ui.sub).pad(bottom = 10))
         c1.addView(button("접근성에서 ‘맞춤키보드 버튼’ 켜기") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
@@ -112,12 +113,23 @@ class SetupActivity : Activity() {
         })
         c1.addView(text("버튼 모양", 14f, bold = true).pad(top = 4))
         val shapeRow = LinearLayout(this)
-        barBtn = button("버튼 줄 늘 보이기", Ui.func) { setBar(true) }
-        bubbleBtn = button("작은 ✓ 동그라미", Ui.func) { setBar(false) }
+        iconBtn = button("키보드 아이콘", Ui.func) { setStyle(Prefs.STYLE_ICON) }
+        barBtn = button("버튼 줄", Ui.func) { setStyle(Prefs.STYLE_BAR) }
+        bubbleBtn = button("✓ 동그라미", Ui.func) { setStyle(Prefs.STYLE_BUBBLE) }
+        shapeRow.addView(iconBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
         shapeRow.addView(barBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
         shapeRow.addView(bubbleBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         c1.addView(shapeRow)
-        c1.addView(text("버튼 줄은 삼성 키보드 맨 윗줄 오른쪽에 겹쳐 떠요 (채팅 입력칸을 안 가려요). 왼쪽 ⋮ 를 끌면 좌우로 옮겨져요.", 12f, Ui.sub))
+        c1.addView(text(
+            "키보드 아이콘: 삼성 키보드 맨 윗줄(이모티콘·설정 아이콘 줄)의 빈자리에 같은 모양 ✓ 아이콘이 들어가요. 누르면 맞춤법·번역, 옆으로 끌면 자리 옮기기.\n" +
+                "버튼 줄: [✓ 맞춤법][文A 번역] 줄이 늘 보여요 (⋮ 를 끌어 옮기기).\n" +
+                "✓ 동그라미: 화면 아무 데나 옮겨 둘 수 있는 작은 버튼.",
+            12f, Ui.sub
+        ))
+        c1.addView(button("아이콘 자리 처음으로 (자동으로 빈자리 찾기)", Ui.func) {
+            prefs.iconRatio = -1f
+            android.widget.Toast.makeText(this, "키보드를 다시 열면 빈자리로 가요", android.widget.Toast.LENGTH_SHORT).show()
+        })
         overlayStatus = text("", 14f, Ui.green)
         c1.addView(overlayStatus)
         box.addView(c1)
@@ -259,7 +271,7 @@ class SetupActivity : Activity() {
         setKeepTone(prefs.keepTone)
         setClaudeModel(prefs.claudeModel)
         setLive(prefs.liveFix, prefs.autoApply)
-        setBar(prefs.alwaysBar)
+        setStyle(prefs.overlayStyle)
         setPunct(prefs.fixPunct)
         setOnDevice(prefs.useOnDevice)
         if (!prefs.useOnDevice) ndStatus.text = ""
@@ -281,10 +293,12 @@ class SetupActivity : Activity() {
         punctOffBtn.background = Ui.round(if (on) Ui.func else Ui.accent, dp(12).toFloat())
     }
 
-    private fun setBar(on: Boolean) {
-        prefs.alwaysBar = on
-        barBtn.background = Ui.round(if (on) Ui.accent else Ui.func, dp(12).toFloat())
-        bubbleBtn.background = Ui.round(if (on) Ui.func else Ui.accent, dp(12).toFloat())
+    private fun setStyle(style: String) {
+        prefs.overlayStyle = style
+        fun paint(v: TextView, sel: Boolean) { v.background = Ui.round(if (sel) Ui.accent else Ui.func, dp(12).toFloat()) }
+        paint(iconBtn, style == Prefs.STYLE_ICON)
+        paint(barBtn, style == Prefs.STYLE_BAR)
+        paint(bubbleBtn, style == Prefs.STYLE_BUBBLE)
     }
 
     private fun setOnDevice(on: Boolean) {

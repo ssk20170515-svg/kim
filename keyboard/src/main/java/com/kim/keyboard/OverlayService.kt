@@ -57,6 +57,15 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private var bar: LinearLayout? = null
     private var barLp: WindowManager.LayoutParams? = null
     private var barPolish: TextView? = null
+    private var icon: TextView? = null
+    private var iconLp: WindowManager.LayoutParams? = null
+    private var iconSize = 0
+    /** 삼성 키보드 도구 줄의 위치 (마지막으로 찾은 것) */
+    private var toolbar: Toolbar? = null
+    private var scannedIme: Rect? = null
+    private var scannedAt = 0L
+    /** 결과 창에 버튼 줄이 같이 있는지 (아이콘·동그라미에서 연 창) */
+    private var boxButtons = false
 
     /** 키보드 창의 위쪽 끝 (화면 좌표). -1 이면 키보드 없음 */
     private var imeTop = -1
@@ -133,8 +142,11 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         if (r.height() < dp(80)) { imeTop = -1; removeAll(); return }
         val changed = r.top != imeTop
         imeTop = r.top
-        if (prefs.alwaysBar) { removeBubble(); showBar(changed) }
-        else { removeBar(); showBubble(changed) }
+        when (prefs.overlayStyle) {
+            Prefs.STYLE_ICON -> { removeBubble(); removeBar(); showIcon(ime, r) }
+            Prefs.STYLE_BAR -> { removeBubble(); removeIcon(); showBar(changed) }
+            else -> { removeBar(); removeIcon(); showBubble(changed) }
+        }
         if (box != null) placeBox()
         if (strip != null) placeStrip()
     }
@@ -209,6 +221,148 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private fun removeBubble() {
         bubble?.let { runCatching { wm.removeViewImmediate(it) } }
         bubble = null; bubbleLp = null
+    }
+
+    // ================= 삼성 키보드 아이콘처럼 (도구 줄 빈자리에 쏙) =================
+
+    /** 도구 줄: 아이콘들의 가운데 높이, 크기, 각 아이콘 자리 */
+    private data class Toolbar(val centerY: Int, val size: Int, val buttons: List<Rect>, val imeWidth: Int)
+
+    /** 키보드 창 안을 읽어서 맨 윗줄 아이콘(이모티콘·번역·설정…)들의 자리를 찾는다. */
+    private fun findToolbar(ime: AccessibilityWindowInfo, imeRect: Rect): Toolbar? {
+        val root = runCatching { ime.root }.getOrNull() ?: return null
+        val found = mutableListOf<Rect>()
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var seen = 0
+        val rowLimit = imeRect.top + dp(110)
+        while (queue.isNotEmpty() && seen++ < 600) {
+            val n = queue.removeFirst()
+            val r = Rect()
+            n.getBoundsInScreen(r)
+            if (r.top > rowLimit || r.isEmpty) continue // 그 아래(자판)는 볼 필요 없음
+            val w = r.width(); val h = r.height()
+            val looksLikeIcon = (n.isClickable || !n.contentDescription.isNullOrEmpty()) &&
+                h in dp(24)..dp(80) && w in dp(20)..dp(140) && w <= h * 2.5f && h <= w * 2.5f
+            if (looksLikeIcon) found += r
+            for (i in 0 until n.childCount) runCatching { n.getChild(i) }.getOrNull()?.let { queue.add(it) }
+        }
+        // 같은 높이에 3개 이상 나란히 있는 줄 중 가장 위의 줄
+        val rows = mutableListOf<MutableList<Rect>>()
+        for (r in found.sortedBy { it.centerY() }) {
+            val row = rows.lastOrNull()
+            if (row != null && abs(row.first().centerY() - r.centerY()) <= dp(8)) row += r else rows += mutableListOf(r)
+        }
+        // 맨 윗줄(도구 줄)만: 숫자 줄 같은 자판을 도구 줄로 착각하지 않게
+        val row = rows.firstOrNull { line ->
+            line.distinctBy { it.centerX() / dp(12) }.size >= 3 && line.first().centerY() <= imeRect.top + dp(58)
+        } ?: return null
+        val buttons = row.sortedBy { it.width() * it.height() } // 겹치면 작은 것(실제 아이콘)을 남김
+            .distinctBy { it.centerX() / dp(12) }.sortedBy { it.left }
+        val size = buttons.map { minOf(it.width(), it.height()) }.sorted()[buttons.size / 2]
+        return Toolbar(
+            centerY = buttons.map { it.centerY() }.sorted()[buttons.size / 2],
+            size = size.coerceIn(dp(32), dp(52)),
+            buttons = buttons,
+            imeWidth = imeRect.width(),
+        )
+    }
+
+    /** 아이콘을 놓을 x: 직접 옮긴 자리가 있으면 거기, 없으면 도구 줄에서 가장 넓은 빈자리 가운데 */
+    private fun iconX(tb: Toolbar?, imeRect: Rect, size: Int): Int {
+        val ratio = prefs.iconRatio
+        if (ratio in 0f..1f) return (imeRect.left + ratio * imeRect.width() - size / 2f).toInt()
+        if (tb == null) return imeRect.right - size - dp(64)
+        var bestCenter = imeRect.right - size
+        var bestGap = -1
+        // 아이콘 하나하나를 보이는 크기(동그라미)로 보고 그 사이 빈칸을 잰다
+        var prevRight = imeRect.left
+        val edges = tb.buttons.map { it.centerX() - tb.size / 2 to it.centerX() + tb.size / 2 } + (imeRect.right to imeRect.right)
+        for ((left, right) in edges) {
+            val gap = left - prevRight
+            if (gap > bestGap) { bestGap = gap; bestCenter = (prevRight + left) / 2 }
+            prevRight = right
+        }
+        return bestCenter - size / 2
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showIcon(ime: AccessibilityWindowInfo, imeRect: Rect) {
+        // 도구 줄은 키보드가 처음 뜨거나 크기가 바뀔 때만 찾는다 (글 쓰는 중엔 그 줄에 추천 단어가 떠서)
+        val now = System.currentTimeMillis()
+        if (imeRect != scannedIme || (toolbar == null && now - scannedAt > 1500)) {
+            scannedAt = now
+            scannedIme = Rect(imeRect)
+            toolbar = findToolbar(ime, imeRect) ?: toolbar?.takeIf { it.imeWidth == imeRect.width() }
+        }
+        val tb = toolbar?.takeIf { it.imeWidth == imeRect.width() }
+        val size = tb?.size ?: dp(40)
+        val centerY = tb?.centerY ?: (imeRect.top + dp(26))
+        val x = iconX(tb, imeRect, size).coerceIn(0, (screenWidth() - size).coerceAtLeast(0))
+        val y = (centerY - size / 2 - yOffset).coerceAtLeast(0)
+
+        val existing = icon
+        val lp = iconLp
+        if (existing != null && lp != null && iconSize == size) {
+            if (lp.x != x || lp.y != y) {
+                lp.x = x; lp.y = y
+                runCatching { wm.updateViewLayout(existing, lp) }
+            }
+            return
+        }
+        removeIcon()
+        val v = TextView(this).apply {
+            text = "✓"
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * 0.42f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Ui.green)
+            // 삼성 키보드 도구 줄 아이콘과 같은 짙은 회색 동그라미
+            background = Ui.round(Color.parseColor("#F2303134"), size / 2f)
+            contentDescription = "맞춤법·번역"
+        }
+        val p = overlayParams(size).apply { height = size; this.x = x; this.y = y }
+        attachIconDrag(v, p, imeRect)
+        icon = v; iconLp = p; iconSize = size
+        wm.addView(v, p)
+        v.post {
+            calibrate(v, p) { (centerY - size / 2 - yOffset).coerceAtLeast(0) }
+        }
+        if (strip != null) v.visibility = View.GONE
+    }
+
+    /** 누르면 맞춤법·번역 창, 끌면 좌우로 옮기기 (자리는 키보드 너비 비율로 저장 → 접어도 펴도 같은 느낌) */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachIconDrag(v: View, lp: WindowManager.LayoutParams, imeRect: Rect) {
+        var downX = 0f; var startX = 0; var moved = false
+        v.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = e.rawX; startX = lp.x; moved = false; v.alpha = 0.7f }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX
+                    if (abs(dx) > dp(8)) moved = true
+                    if (moved) {
+                        lp.x = (startX + dx).toInt().coerceIn(0, (screenWidth() - v.width).coerceAtLeast(0))
+                        runCatching { wm.updateViewLayout(v, lp) }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.alpha = 1f
+                    if (moved) {
+                        val w = imeRect.width().coerceAtLeast(1)
+                        prefs.iconRatio = ((lp.x + v.width / 2f - imeRect.left) / w).coerceIn(0f, 1f)
+                    } else if (e.actionMasked == MotionEvent.ACTION_UP) {
+                        toggleBox(withButtons = true)
+                    }
+                }
+            }
+            true
+        }
+    }
+
+    private fun removeIcon() {
+        icon?.let { runCatching { wm.removeViewImmediate(it) } }
+        icon = null; iconLp = null; iconSize = 0
     }
 
     // ================= 늘 보이는 버튼 줄 (키보드 맨 윗줄 오른쪽에 겹쳐서) =================
@@ -322,6 +476,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
 
     private fun toggleBox(withButtons: Boolean) {
         if (box != null) { removeBox(); return }
+        boxButtons = withButtons
         val c = this
         // 오른쪽에 작게 모아서 (폴드처럼 넓은 화면에서도 화면을 다 덮지 않게)
         val root = LinearLayout(c).apply {
@@ -387,12 +542,13 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         removeStrip()
         removeBubble()
         removeBar()
+        removeIcon()
     }
 
     override fun onPanelChanged() {
         handler.post {
             // 버튼 줄 모드에서 결과 창을 닫으면 창을 통째로 치움
-            if (bar != null && box != null && panel?.isShowing != true) removeBox() else placeBox()
+            if (box != null && !boxButtons && panel?.isShowing != true) removeBox() else placeBox()
         }
     }
 
@@ -417,6 +573,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         }
         v.visibility = View.VISIBLE
         bar?.visibility = View.GONE // 같은 자리라서 잠깐 숨김
+        icon?.visibility = View.GONE
         placeStrip()
     }
 
@@ -467,6 +624,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         strip?.let { runCatching { wm.removeViewImmediate(it) } }
         strip = null; stripText = null; stripAction = null; stripLp = null
         bar?.visibility = View.VISIBLE
+        icon?.visibility = View.VISIBLE
     }
 
     private fun highlight(old: String, new: String): CharSequence {

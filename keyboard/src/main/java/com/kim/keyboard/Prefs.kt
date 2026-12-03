@@ -44,10 +44,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("on_device", true)
         set(v) = sp.edit().putBoolean("on_device", v).apply()
 
-    /** 키보드 위 버튼: true = 버튼 줄이 늘 보임, false = 작은 ✓ 동그라미 */
-    var alwaysBar: Boolean
-        get() = sp.getBoolean("always_bar", true)
-        set(v) = sp.edit().putBoolean("always_bar", v).apply()
+    /** 키보드 위 버튼 모양: 삼성 키보드 아이콘처럼 / 버튼 줄 / 작은 ✓ 동그라미 */
+    var overlayStyle: String
+        get() = sp.getString("overlay_style", null)
+            ?: if (sp.getBoolean("always_bar", true)) STYLE_ICON else STYLE_BUBBLE
+        set(v) = sp.edit().putString("overlay_style", v).apply()
+
+    /** 아이콘 자리: 키보드 너비에서 왼쪽부터의 비율 (0~1). 음수면 자동(빈자리) */
+    var iconRatio: Float
+        get() = sp.getFloat("icon_ratio", -1f)
+        set(v) = sp.edit().putFloat("icon_ratio", v).apply()
 
     /** 버튼 줄 위치: 화면 오른쪽 끝에서 떨어진 거리(px) */
     var barRight: Int
@@ -76,6 +82,9 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt("bubble_dy", v).apply()
 
     companion object {
+        const val STYLE_ICON = "icon"
+        const val STYLE_BAR = "bar"
+        const val STYLE_BUBBLE = "bubble"
         const val ENGINE_FREE = "free"
         const val ENGINE_GEMINI = "gemini"
         const val ENGINE_CLAUDE = "claude"
