@@ -45,6 +45,12 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private var stripLp: WindowManager.LayoutParams? = null
     private val handler = Handler(Looper.getMainLooper())
     private var retries = 0
+    /** 창이 바뀐 뒤 잠깐 동안 자주 확인할 횟수 (키보드가 내려가면 바로 지우려고) */
+    private var burst = 0
+    private var checkPending = false
+    /** 지금 글을 쓰는 앱, 지금 키보드 앱 (다른 앱으로 넘어가면 바로 숨기려고) */
+    private var appPkg: String? = null
+    private var imePkg = ""
     /** 마지막으로 글을 쓴(포커스를 받은) 입력칸 */
     @Volatile private var lastEditable: AccessibilityNodeInfo? = null
 
@@ -101,7 +107,14 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         note("서비스 시작")
         assist = AssistController(this, this)
         live = LiveFixer(this, this) { renderStrip(it) }
+        readImePkg()
         handler.post(check)
+    }
+
+    private fun readImePkg() {
+        imePkg = runCatching {
+            Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        }.getOrNull()?.substringBefore('/').orEmpty()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -109,10 +122,31 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         val type = event.eventType
         // 글을 쓰는 칸을 기억해 둔다 (입력칸을 바로 못 찾는 앱 대비). 포커스가 바뀔 때만 → 타자 칠 때는 안 물어봄
         if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
-            runCatching { event.source }.getOrNull()?.takeIf { it.isEditable }?.let { lastEditable = it }
+            runCatching { event.source }.getOrNull()?.takeIf { it.isEditable }?.let {
+                lastEditable = it
+                appPkg = event.packageName?.toString()
+            }
+        }
+        // 다른 앱(홈 화면, 최근 앱, 다른 채팅방 앱 등)으로 넘어가면 기다리지 않고 바로 숨김
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && imeTop >= 0) {
+            val p = event.packageName?.toString()
+            if (p != null && appPkg != null && p != appPkg && p != packageName && p != imePkg && p != "com.android.systemui") {
+                hideNow()
+            }
+        }
+        // 키보드 창이 사라지거나 생기면 바로 확인 (기다리면 줄이 늦게 없어짐)
+        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED && android.os.Build.VERSION.SDK_INT >= 28 &&
+            event.windowChanges and (AccessibilityEvent.WINDOWS_CHANGE_REMOVED or AccessibilityEvent.WINDOWS_CHANGE_ADDED) != 0
+        ) {
+            burst = 6
+            handler.removeCallbacks(check)
+            checkPending = false
+            check.run()
+            return
         }
         // 글자가 바뀌면 실시간 맞춤법 (키보드가 떠 있을 때만)
         if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && imeTop >= 0) {
+            event.packageName?.toString()?.let { if (it != packageName) appPkg = it }
             if (::live.isInitialized) live.onTextChanged()
             // 줄에 보일 글은 알림에 같이 온 글을 그대로 씀 (앱에 다시 물어보지 않아서 버벅이지 않음)
             pendingTyped = textFromEvent(event)
@@ -124,10 +158,22 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         scheduleCheck()
     }
 
+    /** 창이 바뀌면 곧 키보드 상태를 다시 본다. 알림이 계속 와도 미루지 않고 60ms 안에 한 번은 확인 */
     private fun scheduleCheck() {
         retries = 4
-        handler.removeCallbacks(check)
-        handler.postDelayed(check, 120)
+        burst = 6
+        if (checkPending) return
+        checkPending = true
+        handler.postDelayed(check, 60)
+    }
+
+    /** 다른 앱으로 넘어갈 때 줄·버튼을 바로 지움 (키보드가 아직 있으면 확인할 때 다시 나옴) */
+    private fun hideNow() {
+        removeLine(); removeIcon(); removeBar(); removeBubble()
+        typed = ""
+        lineHidden = false
+        imeTop = -1 // 다음 확인 때 새 앱의 입력칸 글을 다시 읽게
+        scheduleCheck()
     }
 
     override fun onInterrupt() {}
@@ -143,17 +189,18 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
 
     private val check = object : Runnable {
         override fun run() {
+            checkPending = false
             try {
                 refresh()
             } catch (t: Throwable) {
                 android.util.Log.e(TAG, "refresh failed", t)
                 note("오류: ${t.javaClass.simpleName} ${t.message.orEmpty().take(80)}")
             }
-            // 키보드가 보이는 동안은 위치 변화를 놓치지 않게 가끔 다시 확인
-            // (창이 바뀌면 알림이 바로 오니까 이건 예비용 → 드물게 해서 배터리·렉 줄임)
+            // 창이 바뀐 직후 1초쯤은 자주 확인 (키보드가 내려가는 걸 바로 잡아 줄을 지움),
+            // 그 뒤엔 가끔만 (배터리·렉 줄임)
             handler.removeCallbacks(this)
             if (imeTop >= 0) {
-                handler.postDelayed(this, 3000)
+                handler.postDelayed(this, if (burst-- > 0) 150L else 3000L)
             } else if (retries-- > 0) {
                 // 키보드가 올라오는 중(애니메이션)이라 아직 못 봤을 수 있음 → 조금 뒤 다시
                 handler.postDelayed(this, 350)
@@ -174,6 +221,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         ime.getBoundsInScreen(r)
         if (r.height() < dp(80)) { note("키보드 창이 너무 작음 ${r.height()}px"); imeTop = -1; removeAll(); return }
         val changed = r.top != imeTop
+        if (imeTop < 0) readImePkg() // 키보드가 새로 올라옴 → 키보드 앱이 바뀌었을 수도
         imeTop = r.top
         imeRect = Rect(r)
         imeWin = ime

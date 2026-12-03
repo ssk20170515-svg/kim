@@ -10,21 +10,22 @@ import java.net.URL
 object Gemini {
 
     /** 서버가 붐비거나(503) 사용량을 넘으면(429) 잠깐 뒤 다시, 그래도 안 되면 다른 모델로. */
-    private val FALLBACK_MODELS = listOf("gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite")
+    private val FALLBACK_MODELS = listOf("gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite")
 
-    private class HttpError(val code: Int, message: String) : IOException(message)
+    private class HttpError(val code: Int, message: String, val raw: String = "") : IOException(message)
 
     /** 마지막으로 성공한 모델 (설정 화면 테스트에서 보여 주기용) */
     @Volatile var lastModel: String = ""
         private set
 
-    fun generate(apiKey: String, model: String, system: String, text: String): String {
+    /** [fast] = 생각(thinking) 단계를 끄고 바로 답하게 (맞춤법은 이걸로 충분하고 훨씬 빠름) */
+    fun generate(apiKey: String, model: String, system: String, text: String, fast: Boolean = false): String {
         val models = (listOf(model) + FALLBACK_MODELS).distinct()
         var lastError: IOException? = null
         for ((index, m) in models.withIndex()) {
             for (attempt in 0 until 2) {
                 try {
-                    val out = generateOnce(apiKey, m, system, text)
+                    val out = generateOnce(apiKey, m, system, text, fast)
                     lastModel = m
                     return out
                 } catch (e: HttpError) {
@@ -47,9 +48,10 @@ object Gemini {
     // ================= 실시간 맞춤법용: 여러 모델에 번갈아 보내기 =================
     // 무료 Gemini 는 "모델마다" 1분 사용 횟수를 따로 센다 → 돌려 쓰면 쉬는 일이 거의 없음
 
+    // 좋은 순서대로: 말투를 잘 살리는 Flash 를 먼저 쓰고, 한도에 닿으면 가벼운 Lite 로
     private val LIVE_MODELS = listOf(
-        "gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite",
         "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash",
+        "gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite",
     )
     /** 한 모델에 1분 동안 보낼 최대 횟수 (무료 한도보다 넉넉히 낮게) */
     private const val PER_MODEL_PER_MIN = 8
@@ -57,7 +59,6 @@ object Gemini {
     private val sent = HashMap<String, ArrayDeque<Long>>()   // 모델 → 최근 1분 보낸 시각들
     private val coolUntil = HashMap<String, Long>()          // 모델 → 이 시각까지 쉬기 (한도 넘김·서버 붐빔)
     private val dead = HashSet<String>()                     // 없는 모델 (404)
-    private var rr = 0
 
     /** 모든 모델이 한도에 닿았을 때. [waitMs] 뒤에 다시 하면 됨 */
     class Busy(val waitMs: Long) : IOException("잠시 후 다시 검사해요")
@@ -67,14 +68,12 @@ object Gemini {
 
     @Synchronized private fun pickModel(first: String, now: Long): String? {
         val list = (listOf(first) + LIVE_MODELS).distinct().filter { it !in dead }
-        for (k in list.indices) {
-            val m = list[(rr + k) % list.size]
+        for (m in list) {
             if ((coolUntil[m] ?: 0L) > now) continue
             val q = sent.getOrPut(m) { ArrayDeque() }
             while (q.isNotEmpty() && now - q.first() > 60_000) q.removeFirst()
             if (q.size >= PER_MODEL_PER_MIN) continue
             q.addLast(now)
-            rr = (rr + k + 1) % list.size
             return m
         }
         return null
@@ -98,7 +97,7 @@ object Gemini {
             val now = System.currentTimeMillis()
             val m = pickModel(firstModel, now) ?: throw Busy(soonestFree(firstModel, now))
             try {
-                val out = generateOnce(apiKey, m, system, text)
+                val out = generateOnce(apiKey, m, system, text, fast = true)
                 lastModel = m
                 return out
             } catch (e: HttpError) {
@@ -113,13 +112,40 @@ object Gemini {
         throw Busy(soonestFree(firstModel, System.currentTimeMillis()))
     }
 
-    private fun generateOnce(apiKey: String, model: String, system: String, text: String): String {
+    // ---- 생각(thinking) 끄기: 모델마다 받는 설정이 달라서, 안 받으면(400) 다음 방법으로 ----
+    private val thinkStep = HashMap<String, Int>()
+
+    private fun thinkOptions(model: String): List<JSONObject?> = when {
+        model.contains("2.0") || model.contains("gemma") -> listOf(null)
+        model.contains("2.5") -> listOf(JSONObject().put("thinkingBudget", 0), null)
+        else -> listOf(JSONObject().put("thinkingLevel", "minimal"), JSONObject().put("thinkingBudget", 0), null)
+    }
+
+    private fun generateOnce(apiKey: String, model: String, system: String, text: String, fast: Boolean): String {
+        if (!fast) return request(apiKey, model, system, text, null)
+        val opts = thinkOptions(model)
+        while (true) {
+            val step = synchronized(this) { thinkStep[model] ?: 0 }.coerceAtMost(opts.size - 1)
+            try {
+                return request(apiKey, model, system, text, opts[step])
+            } catch (e: HttpError) {
+                val cfgRejected = e.code == 400 && opts[step] != null &&
+                    (e.raw.contains("think", true) || e.raw.contains("Unknown name", true))
+                if (!cfgRejected) throw e
+                synchronized(this) { thinkStep[model] = step + 1 }
+            }
+        }
+    }
+
+    private fun request(apiKey: String, model: String, system: String, text: String, thinking: JSONObject?): String {
+        val gen = JSONObject().put("temperature", 0.1)
+        if (thinking != null) gen.put("thinkingConfig", thinking)
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
             .put("contents", JSONArray().put(
                 JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", text)))
             ))
-            .put("generationConfig", JSONObject().put("temperature", 0.2))
+            .put("generationConfig", gen)
 
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
         val conn = url.openConnection() as HttpURLConnection
@@ -138,7 +164,7 @@ object Gemini {
             if (code !in 200..299) {
                 if (code == 429 && (raw.contains("free_tier", true) || raw.contains("FreeTier", true))) tierHint = "free"
                 val msg = runCatching { JSONObject(raw).getJSONObject("error").optString("message") }.getOrNull()
-                throw HttpError(code, friendlyError(code, msg))
+                throw HttpError(code, friendlyError(code, msg), raw)
             }
             val parts = JSONObject(raw).optJSONArray("candidates")?.optJSONObject(0)
                 ?.optJSONObject("content")?.optJSONArray("parts")
