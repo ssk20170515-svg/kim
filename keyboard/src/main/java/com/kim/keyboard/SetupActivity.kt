@@ -12,18 +12,18 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
-import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** 설정 화면: 삼성 키보드 위 버튼 켜기 / 맞춤키보드 켜기 / Gemini 설정 / 써 보기. */
+/** 설정 화면: 삼성 키보드에서 쓰기 켜기 / 실시간 맞춤법 / 모양 / AI 엔진. */
 class SetupActivity : Activity() {
 
     private lateinit var prefs: Prefs
     private lateinit var overlayStatus: TextView
-    private lateinit var kbStatus: TextView
+    private lateinit var statusBig: TextView
+    private lateinit var offBox: LinearLayout
     private lateinit var freeBtn: TextView
     private lateinit var geminiBtn: TextView
     private lateinit var geminiBox: LinearLayout
@@ -63,7 +63,34 @@ class SetupActivity : Activity() {
             setPadding(dp(20), dp(16), dp(20), dp(32))
         }
         box.addView(text("맞춤키보드", 28f, bold = true))
-        box.addView(text("키보드 위 버튼으로 맞춤법·번역·다듬기를 바로 해요.", 15f, Ui.sub).pad(bottom = 16))
+        box.addView(text("삼성 키보드를 그대로 쓰면서, 키보드 맨 윗줄에서 맞춤법·번역을 바로 해요.", 15f, Ui.sub).pad(bottom = 16))
+
+        // ---------- 삼성 키보드에서 쓰기: 켜짐 / 꺼짐 ----------
+        val c1 = card("삼성 키보드에서 쓰기")
+        statusBig = text("", 20f, bold = true).pad(bottom = 4)
+        c1.addView(statusBig)
+        overlayStatus = text("", 13f, Ui.sub).pad(bottom = 10)
+        c1.addView(overlayStatus)
+        // 꺼져 있을 때만 보이는 켜는 방법
+        offBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        offBox.addView(button("켜러 가기 (접근성 설정)") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
+        offBox.addView(text(
+            "설정 → 접근성 → 설치된 앱 → ‘맞춤키보드 버튼’ → 켜기\n\n" +
+                "⚠ 회색으로 막혀 있거나 ‘앱의 액세스가 거부됨’이 뜨면:\n" +
+                "아래 버튼 → 오른쪽 위 ⋮ → ‘제한된 설정 허용’ 을 누른 뒤 다시 켜 주세요.\n" +
+                "(새 버전을 설치하면 꺼질 수 있어요. 그때도 여기서 다시 켜면 돼요.)",
+            13f, Color.parseColor("#C8CAD0")
+        ).pad(top = 4, bottom = 8))
+        offBox.addView(button("앱 정보 열기 (제한된 설정 허용)", Ui.func) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        })
+        c1.addView(offBox)
+        c1.addView(button("써 보기", Ui.func) {
+            startActivity(Intent(this, TryActivity::class.java))
+        })
+        box.addView(c1)
 
         // ---------- 실시간 맞춤법 ----------
         val c0 = card("실시간 맞춤법")
@@ -80,8 +107,35 @@ class SetupActivity : Activity() {
         autoRow.addView(autoBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
         autoRow.addView(tapBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         c0.addView(autoRow)
-        c0.addView(text("바로 고치기: 멈추면 자동으로 바뀜 (되돌리기 가능)\n눌러서 고치기: 고친 글을 보여 주고, 눌러야 바뀜\n· Gemini 를 켜면 말투(ㅋㅋ, ~용, 반말)는 그대로 두고 고쳐요.", 12f, Ui.sub))
+        c0.addView(text("바로 고치기: 멈추면 자동으로 바뀜 (되돌리기 가능)\n눌러서 고치기: 고친 글을 보여 주고, 눌러야 바뀜", 12f, Ui.sub))
         box.addView(c0)
+
+        // ---------- 키보드 위에 보이는 모양 ----------
+        val cS = card("키보드 위에 보이는 모양")
+        val shapeRow = LinearLayout(this)
+        val shapeRow2 = LinearLayout(this)
+        lineBtn = button("실시간 줄 (추천)", Ui.func) { setStyle(Prefs.STYLE_LINE) }
+        iconBtn = button("✓ 아이콘만", Ui.func) { setStyle(Prefs.STYLE_ICON) }
+        barBtn = button("버튼 줄", Ui.func) { setStyle(Prefs.STYLE_BAR) }
+        bubbleBtn = button("✓ 동그라미", Ui.func) { setStyle(Prefs.STYLE_BUBBLE) }
+        shapeRow.addView(lineBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        shapeRow.addView(iconBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        shapeRow2.addView(barBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        shapeRow2.addView(bubbleBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        cS.addView(shapeRow)
+        cS.addView(shapeRow2)
+        cS.addView(text(
+            "실시간 줄: 글을 쓰기 시작하면 삼성 키보드 맨 윗줄에 내가 쓰는 글이 바로 보이고, 고친 곳은 초록색으로 보여요. ⌄ 를 누르면 접혀서 삼성 아이콘 줄(이모티콘 등)을 쓸 수 있어요.\n" +
+                "✓ 아이콘만: 맨 윗줄 빈자리에 ✓ 아이콘만. 누르면 맞춤법·번역, 옆으로 끌면 자리 옮기기.\n" +
+                "버튼 줄: [✓ 맞춤법][文A 번역] 줄이 늘 보여요.\n" +
+                "✓ 동그라미: 화면 아무 데나 옮겨 둘 수 있는 작은 버튼.",
+            12f, Ui.sub
+        ).pad(bottom = 6))
+        cS.addView(button("아이콘 자리 처음으로 (자동으로 빈자리 찾기)", Ui.func) {
+            prefs.iconRatio = -1f
+            android.widget.Toast.makeText(this, "키보드를 다시 열면 빈자리로 가요", android.widget.Toast.LENGTH_SHORT).show()
+        })
+        box.addView(cS)
 
         // ---------- 폰 안 무료 AI ----------
         val cN = card("폰 안 무료 AI (Gemini Nano)")
@@ -96,69 +150,6 @@ class SetupActivity : Activity() {
         cN.addView(ndStatus)
         cN.addView(text("· 말투(ㅋㅋ, ~용)까지 살리는 건 Gemini·Claude 가 더 잘해요. 그쪽이 좋으면 ‘안 쓰기’를 누르세요.", 12f, Ui.sub).pad(top = 4))
         box.addView(cN)
-
-        // ---------- 방법 1: 삼성 키보드 위에 ----------
-        val c1 = card("방법 1 · 삼성 키보드 그대로 쓰기 (추천)")
-        c1.addView(text("지금 쓰는 삼성 키보드가 올라오면 맨 윗줄(이모티콘·설정 아이콘 줄)에 ✓ 아이콘이 생겨요.", 14f, Ui.sub).pad(bottom = 10))
-        c1.addView(button("접근성에서 ‘맞춤키보드 버튼’ 켜기") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        })
-        c1.addView(text(
-            "설정 → 접근성 → 설치된 앱 → 맞춤키보드 버튼 → 켜기\n\n" +
-                "⚠ 회색으로 막혀서 켜지지 않으면 (안드로이드 13 이상):\n" +
-                "아래 버튼 → 오른쪽 위 ⋮ → ‘제한된 설정 허용’ 을 누른 뒤 다시 켜 주세요.",
-            13f, Color.parseColor("#C8CAD0")
-        ).pad(top = 4, bottom = 8))
-        c1.addView(button("앱 정보 열기 (제한된 설정 허용)", Ui.func) {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        })
-        c1.addView(text("버튼 모양", 14f, bold = true).pad(top = 4))
-        val shapeRow = LinearLayout(this)
-        val shapeRow2 = LinearLayout(this)
-        lineBtn = button("실시간 줄 (추천)", Ui.func) { setStyle(Prefs.STYLE_LINE) }
-        iconBtn = button("키보드 아이콘", Ui.func) { setStyle(Prefs.STYLE_ICON) }
-        barBtn = button("버튼 줄", Ui.func) { setStyle(Prefs.STYLE_BAR) }
-        bubbleBtn = button("✓ 동그라미", Ui.func) { setStyle(Prefs.STYLE_BUBBLE) }
-        shapeRow.addView(lineBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
-        shapeRow.addView(iconBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        shapeRow2.addView(barBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
-        shapeRow2.addView(bubbleBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        c1.addView(shapeRow)
-        c1.addView(shapeRow2)
-        c1.addView(text(
-            "실시간 줄: 글을 쓰기 시작하면 삼성 키보드 맨 윗줄에 내가 쓰는 글이 바로 보이고, 고친 곳은 초록색으로 보여요. [✓][文A][✨] 버튼도 같이. ⌄ 를 누르면 접혀서 삼성 아이콘 줄(이모티콘 등)을 쓸 수 있어요.\n" +
-                "키보드 아이콘: 삼성 키보드 맨 윗줄(이모티콘·설정 아이콘 줄)의 빈자리에 같은 모양 ✓ 아이콘이 들어가요. 누르면 맞춤법·번역, 옆으로 끌면 자리 옮기기.\n" +
-                "버튼 줄: [✓ 맞춤법][文A 번역] 줄이 늘 보여요 (⋮ 를 끌어 옮기기).\n" +
-                "✓ 동그라미: 화면 아무 데나 옮겨 둘 수 있는 작은 버튼.",
-            12f, Ui.sub
-        ))
-        c1.addView(button("아이콘 자리 처음으로 (자동으로 빈자리 찾기)", Ui.func) {
-            prefs.iconRatio = -1f
-            android.widget.Toast.makeText(this, "키보드를 다시 열면 빈자리로 가요", android.widget.Toast.LENGTH_SHORT).show()
-        })
-        c1.addView(button("써 보기 화면 열기", Ui.func) {
-            startActivity(Intent(this, TryActivity::class.java))
-        })
-        overlayStatus = text("", 14f, Ui.green)
-        c1.addView(overlayStatus)
-        box.addView(c1)
-
-        // ---------- 방법 2: 맞춤키보드 자체 ----------
-        val c2 = card("방법 2 · 맞춤키보드로 바꿔 쓰기")
-        c2.addView(text("두벌식 한글 키보드 자체에 버튼 막대가 붙어 있어요.", 14f, Ui.sub).pad(bottom = 6))
-        c2.addView(text(
-            "삼성 갤럭시: 설정 → 일반 → 키보드 목록 및 기본값 → ‘맞춤키보드’ 스위치 켜기\n" +
-                "(“입력하는 모든 텍스트를 수집할 수 있습니다” 경고는 안드로이드가 모든 키보드에 띄우는 문구예요 → 확인)\n" +
-                "그다음 2번을 눌러 기본 키보드를 맞춤키보드로 고르세요.",
-            13f, Color.parseColor("#C8CAD0")
-        ).pad(bottom = 10))
-        c2.addView(button("1. 설정에서 맞춤키보드 켜기") { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) })
-        c2.addView(button("2. 맞춤키보드로 바꾸기") {
-            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
-        })
-        kbStatus = text("", 14f, Ui.green)
-        c2.addView(kbStatus)
-        box.addView(c2)
 
         // ---------- AI 엔진 ----------
         val c3 = card("AI 엔진")
@@ -238,28 +229,18 @@ class SetupActivity : Activity() {
         c3.addView(testStatus)
         box.addView(c3)
 
-        // ---------- 써 보기 ----------
-        val c4 = card("써 보기")
-        c4.addView(EditText(this).apply {
-            hint = "예) 낼 몇시에 만날꺼야? 나 좀 늦을것 같애 ㅠㅠ"
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            minLines = 3
-            gravity = Gravity.TOP
-        })
-        box.addView(c4)
-
         box.addView(text(
             """
-            사용법
+            사용법 (삼성 키보드 맨 윗줄)
+            • 쓰다가 멈추면 맞춤법을 알아서 고쳐요 → 고친 곳은 초록색, 되돌리기 가능
             • ✓ 맞춤법: 입력창 글을 검사 → [바꾸기] 누르면 바로 바뀜
             • 文A 번역: 한글은 영어로, 다른 말은 한국어로. 결과 아래에서 언어 바꾸기
-            • ✨ 다듬기 (Gemini): 뜻과 말투는 그대로, 더 자연스럽게
+            • ✨ 다듬기 (AI 엔진): 뜻과 말투는 그대로, 더 자연스럽게
             • 일부만 하려면 그 부분을 선택한 뒤 버튼
 
             개인정보
-            버튼을 누를 때만 그 입력창 글이 네이버·구글(또는 Gemini)로 전송돼요.
-            평소 타자나 다른 화면 내용은 어디로도 보내지 않고, 비밀번호 칸에서는 꺼져 있어요.
+            맞춤법·번역할 때 그 입력창 글만 고르신 엔진(네이버·구글, Gemini, Claude)으로 보내요.
+            폰 안 AI 를 쓰면 폰 밖으로 나가지 않아요. 비밀번호 칸에서는 꺼져 있어요.
             """.trimIndent(), 13f, Color.parseColor("#C8CAD0")
         ).apply { setLineSpacing(0f, 1.3f) }.pad(top = 8))
 
@@ -355,23 +336,12 @@ class SetupActivity : Activity() {
         val a11y = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
         val on = a11y.contains("$packageName/")
         val diag = prefs.diag
-        overlayStatus.setTextColor(if (on) Ui.green else Color.parseColor("#FF8A80"))
-        overlayStatus.text = (if (on) "✓ 켜져 있어요. 아무 앱에서 키보드를 올려 보세요." else "✕ 접근성에서 ‘맞춤키보드 버튼’이 꺼져 있어요. 위 버튼으로 켜 주세요.") +
-            if (diag.isNotEmpty()) "\n최근 상태: $diag" else ""
+        statusBig.setTextColor(if (on) Ui.green else Color.parseColor("#FF8A80"))
+        statusBig.text = if (on) "✓ 켜져 있어요" else "✕ 꺼져 있어요"
+        overlayStatus.text = (if (on) "아무 앱에서 삼성 키보드를 올려 보세요. 맨 윗줄에 ✓ 가 보여요." else "아래 버튼을 눌러 ‘맞춤키보드 버튼’을 켜 주세요. 켜야 삼성 키보드 위에 나와요.") +
+            if (on && diag.isNotEmpty()) "\n최근 상태: $diag" else ""
+        offBox.visibility = if (on) View.GONE else View.VISIBLE
 
-        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-        val enabled = imm.enabledInputMethodList.any { it.packageName == packageName }
-        val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-            ?.startsWith("$packageName/") == true
-        // 휴대폰이 이 키보드를 알아봤는지 (켜기 전이라도 설치된 키보드 목록에 있어야 함)
-        val registered = imm.inputMethodList.any { it.packageName == packageName }
-        kbStatus.setTextColor(if (registered) Ui.green else Color.parseColor("#FF6B6B"))
-        kbStatus.text = when {
-            current -> "✓ 지금 맞춤키보드를 쓰는 중이에요."
-            enabled -> "✓ 켜졌어요. 2번을 눌러 맞춤키보드를 고르세요."
-            registered -> "휴대폰이 맞춤키보드를 찾았어요 ✓ 아직 꺼져 있어요 → 1번을 눌러 ‘맞춤키보드’ 스위치를 켜세요."
-            else -> "⚠ 휴대폰이 아직 맞춤키보드를 못 찾았어요. 휴대폰을 껐다 켠 뒤 이 화면을 다시 열어 주세요."
-        }
     }
 
     private fun setEngine(e: String) {

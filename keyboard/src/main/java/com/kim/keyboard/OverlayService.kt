@@ -158,8 +158,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         val ime = runCatching { windows }.getOrNull()
             ?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         // 입력칸을 찾았는지와 상관없이, 키보드가 보이면 버튼을 띄운다 (앱마다 입력칸 구조가 달라서)
-        if (ime == null || ourKeyboardActive()) {
-            if (ime != null && imeTop >= 0) note("맞춤키보드 사용 중이라 숨김")
+        if (ime == null) {
             imeTop = -1
             removeAll()
             return
@@ -195,10 +194,6 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.KOREA).format(java.util.Date())
         prefs.diag = "$time  $s"
     }
-
-    private fun ourKeyboardActive(): Boolean =
-        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-            ?.startsWith("$packageName/") == true
 
     // ================= 떠 있는 버튼 =================
 

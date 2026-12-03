@@ -27,19 +27,6 @@
             android:label="써 보기"
             android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
 
-        <service
-            android:name=".KeyboardService"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_INPUT_METHOD">
-            <intent-filter>
-                <action android:name="android.view.InputMethod" />
-            </intent-filter>
-            <meta-data
-                android:name="android.view.im"
-                android:resource="@xml/method" />
-        </service>
-
         <!-- 삼성 키보드 위에 떠 있는 버튼 (접근성) -->
         <service
             android:name=".OverlayService"
