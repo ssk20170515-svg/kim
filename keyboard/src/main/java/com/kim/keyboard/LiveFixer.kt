@@ -84,7 +84,7 @@ class LiveFixer(context: Context, private val target: Target, private val listen
                     lastChecked = null
                     set(State.Idle)
                     // 모든 모델이 잠깐 한도에 닿음 → 알림 없이, 자리가 나면 조용히 다시 검사
-                    if (e is Gemini.Busy) {
+                    if (e is AiBusy) {
                         handler.removeCallbacks(runCheck)
                         handler.postDelayed(runCheck, e.waitMs)
                     }

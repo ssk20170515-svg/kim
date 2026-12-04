@@ -88,6 +88,13 @@ class Prefs(context: Context) {
 
     val useGemini: Boolean get() = engine == ENGINE_GEMINI && geminiKey.isNotBlank()
 
+    /** Groq 무료 키 (gsk_…) */
+    var groqKey: String
+        get() = sp.getString("groq_key", "") ?: ""
+        set(v) = sp.edit().putString("groq_key", v.trim()).apply()
+
+    val useGroq: Boolean get() = engine == ENGINE_GROQ && groqKey.isNotBlank()
+
     /** 떠 있는 버튼 위치: 화면 왼쪽에서 x(px), 키보드 위쪽에서 dy(px) 만큼 위 */
     var bubbleX: Int
         get() = sp.getInt("bubble_x", -1)
@@ -103,6 +110,7 @@ class Prefs(context: Context) {
         const val STYLE_BUBBLE = "bubble"
         const val ENGINE_FREE = "free"
         const val ENGINE_GEMINI = "gemini"
+        const val ENGINE_GROQ = "groq"
         const val DEFAULT_MODEL = "gemini-flash-latest"
     }
 }

@@ -224,7 +224,8 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         if (imeTop < 0) {
             readImePkg() // 키보드가 새로 올라옴 → 키보드 앱이 바뀌었을 수도
             // 실시간 맞춤법을 쓰면 미리 구글에 연결해 둠 → 첫 검사가 빨라짐
-            if (prefs.liveFix && prefs.useGemini) Gemini.warmUp(prefs.geminiKey)
+            if (prefs.useGroq) Groq.warmUp(prefs.groqKey)
+            else if (prefs.liveFix && prefs.useGemini) Gemini.warmUp(prefs.geminiKey)
         }
         imeTop = r.top
         imeRect = Rect(r)
@@ -650,7 +651,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
                 action.text = "되돌리기"; action.visibility = View.VISIBLE
             }
             is LiveFixer.State.Checking -> {
-                t.text = oneLine(typed) + if (assist.engine.aiOn) "  · Gemini 무료 검사 중…" else "  …"
+                t.text = oneLine(typed) + if (assist.engine.aiOn) "  · ${assist.engine.aiShort} 검사 중…" else "  …"
                 t.setTextColor(Ui.sub)
             }
             is LiveFixer.State.Paused -> { t.text = st.message; t.setTextColor(Ui.sub) }

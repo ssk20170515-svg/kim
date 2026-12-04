@@ -10,16 +10,20 @@ class TextEngine(context: Context) {
 
     data class Result(val text: String, val title: String)
 
-    /** Gemini 를 쓰는 중인지 */
-    val aiOn: Boolean get() = prefs.useGemini
-    private val aiName = "Google Gemini 무료"
+    /** Groq 나 Gemini 를 쓰는 중인지 */
+    val aiOn: Boolean get() = prefs.useGemini || prefs.useGroq
+    /** 줄에 보여 줄 짧은 이름 */
+    val aiShort: String get() = if (prefs.useGroq) "Groq" else "Gemini"
+    /** 마지막으로 실제 답한 AI (Groq 가 막혀 Gemini 가 대신하면 Gemini) */
+    @Volatile private var answeredBy = ""
+    private val aiName: String get() = answeredBy.ifEmpty { if (prefs.useGroq) "Groq 무료" else "Google Gemini 무료" }
     val maxLength: Int get() = if (aiOn) 4000 else TextTools.MAX_SPELL
 
     /** [live] = 실시간 검사 (여러 모델에 번갈아 보내서 한도에 안 걸리게) */
     fun spell(original: String, live: Boolean = false): Result {
         // 덜 합쳐진 글자(머ㄱ어 → 먹어)는 어느 엔진이든 먼저 붙여 둔다
         val text = JamoFix.repair(original)
-        // 1순위: Gemini 키를 넣었으면 그것 (오타·말투를 제일 잘 고침)
+        // 1순위: Groq·Gemini 키를 넣었으면 그것 (오타·말투를 제일 잘 고침)
         if (aiOn) {
             val how = if (prefs.keepTone) "말투 그대로" else "표준어로 꼼꼼히"
             try {
@@ -75,9 +79,29 @@ class TextEngine(context: Context) {
         }
     }
 
-    private fun aiCall(system: String, text: String, live: Boolean, fast: Boolean): String {
+    private fun gemini(system: String, text: String, live: Boolean, fast: Boolean): String {
         val out = if (live) Gemini.generateLive(prefs.geminiKey, prefs.geminiModel, system, text)
         else Gemini.generate(prefs.geminiKey, prefs.geminiModel, system, text, fast)
+        answeredBy = "Google Gemini 무료"
+        return out
+    }
+
+    private fun aiCall(system: String, text: String, live: Boolean, fast: Boolean): String {
+        val out = if (prefs.useGroq) {
+            try {
+                val r = if (live) Groq.generateLive(prefs.groqKey, system, text) else Groq.generate(prefs.groqKey, system, text)
+                answeredBy = "Groq 무료"
+                r
+            } catch (e: java.io.IOException) {
+                // Groq 가 한도에 닿았으면 Gemini 키가 있을 때 Gemini 가 대신
+                if (prefs.geminiKey.isBlank()) throw e
+                try {
+                    gemini(system, text, live, fast)
+                } catch (e2: java.io.IOException) {
+                    throw if (e is AiBusy && e2 is AiBusy) AiBusy(minOf(e.waitMs, e2.waitMs)) else e
+                }
+            }
+        } else gemini(system, text, live, fast)
         // 모델이 가끔 붙이는 따옴표·코드블록 제거
         return out.removePrefix("```").removeSuffix("```").trim()
             .let {

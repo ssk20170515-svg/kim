@@ -62,7 +62,7 @@ class AssistController(private val context: Context, private val target: Target)
     /** 말투 바꾸기. [style] 이 없으면 지난번에 고른 것 (처음엔 공손하게) */
     fun restyle(style: String? = null, again: Boolean = false) {
         if (!engine.aiOn) {
-            panel?.showMessage("말투 바꾸기는 AI 엔진이 필요해요", "맞춤키보드 앱 → AI 엔진에서 Gemini 키를 넣어 주세요 (무료).")
+            panel?.showMessage("말투 바꾸기는 AI 엔진이 필요해요", "맞춤키보드 앱 → AI 엔진에서 Groq 나 Gemini 키를 넣어 주세요 (무료).")
             target.onPanelChanged()
             return
         }

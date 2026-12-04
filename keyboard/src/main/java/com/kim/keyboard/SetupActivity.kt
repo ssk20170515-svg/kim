@@ -27,6 +27,9 @@ class SetupActivity : Activity() {
     private lateinit var freeBtn: TextView
     private lateinit var geminiBtn: TextView
     private lateinit var geminiBox: LinearLayout
+    private lateinit var groqBtn: TextView
+    private lateinit var groqBox: LinearLayout
+    private lateinit var groqKeyField: EditText
     private lateinit var styleBox: LinearLayout
     private lateinit var keyField: EditText
     private lateinit var modelField: EditText
@@ -135,7 +138,7 @@ class SetupActivity : Activity() {
 
         // ---------- 폰 안 무료 AI ----------
         val cN = card("폰 안 무료 AI (Gemini Nano)")
-        cN.addView(text("폰에 들어 있는 AI 로 맞춤법을 고쳐요. 인터넷·API 키·횟수 제한 없이 무료예요. 아래 AI 엔진(Gemini)을 안 쓰거나, 쓰다가 붐빌 때 이걸로 고쳐요.", 14f, Ui.sub).pad(bottom = 10))
+        cN.addView(text("폰에 들어 있는 AI 로 맞춤법을 고쳐요. 인터넷·API 키·횟수 제한 없이 무료예요. 아래 AI 엔진(Groq·Gemini)을 안 쓰거나, 쓰다가 붐빌 때 이걸로 고쳐요.", 14f, Ui.sub).pad(bottom = 10))
         val ndRow = LinearLayout(this)
         ndOnBtn = button("쓰기", Ui.func) { setOnDevice(true) }
         ndOffBtn = button("안 쓰기", Ui.func) { setOnDevice(false) }
@@ -144,20 +147,22 @@ class SetupActivity : Activity() {
         cN.addView(ndRow)
         ndStatus = text("", 13f, Ui.sub).pad(top = 4)
         cN.addView(ndStatus)
-        cN.addView(text("· 자판 오타(버버벅거려→버벅거려)나 말투(ㅋㅋ, ~용)까지 살리는 건 Gemini 가 더 잘해요. Gemini 키는 무료예요.", 12f, Ui.sub).pad(top = 4))
+        cN.addView(text("· 자판 오타(버버벅거려→버벅거려)나 말투(ㅋㅋ, ~용)까지 살리는 건 Groq·Gemini 가 더 잘해요. 둘 다 키는 무료예요.", 12f, Ui.sub).pad(top = 4))
         box.addView(cN)
 
         // ---------- AI 엔진 ----------
         val c3 = card("AI 엔진")
         c3.addView(text(
-            "AI 를 켜면 말투 느낌은 살리고 틀린 글자만 고쳐요 (기본 엔진은 표준어로만 고쳐서 말투가 딱딱해질 수 있어요). 번역도 채팅 말투로, ‘말투’ 버튼(공손하게·딱딱하게·다듬기)도 생겨요.",
+            "AI 를 켜면 말투 느낌은 살리고 틀린 글자만 고쳐요 (기본 엔진은 표준어로만 고쳐서 말투가 딱딱해질 수 있어요). 번역도 채팅 말투로, ‘말투’ 버튼(공손하게·딱딱하게·다듬기)도 생겨요. Groq 를 추천해요 (무료, 아주 빠름).",
             14f, Ui.sub
         ).pad(bottom = 10))
         val seg = LinearLayout(this)
         freeBtn = button("기본", Ui.func) { setEngine(Prefs.ENGINE_FREE) }
-        geminiBtn = button("Gemini (무료)", Ui.func) { setEngine(Prefs.ENGINE_GEMINI) }
-        seg.addView(freeBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
-        seg.addView(geminiBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        geminiBtn = button("Gemini", Ui.func) { setEngine(Prefs.ENGINE_GEMINI) }
+        groqBtn = button("Groq\n추천·빠름", Ui.func) { setEngine(Prefs.ENGINE_GROQ) }
+        seg.addView(freeBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { rightMargin = dp(6) })
+        seg.addView(groqBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { rightMargin = dp(6) })
+        seg.addView(geminiBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         c3.addView(seg)
 
         // 맞춤법 스타일 (Gemini)
@@ -209,6 +214,23 @@ class SetupActivity : Activity() {
         ).pad(bottom = 8))
         c3.addView(geminiBox)
 
+        // Groq
+        groqBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        groqBox.addView(text("Groq API 키 (무료)", 14f, bold = true).pad(top = 8))
+        groqKeyField = field("gsk_… 로 시작하는 키", prefs.groqKey, password = true)
+        groqBox.addView(groqKeyField)
+        groqBox.addView(button("무료 키 받기 (Groq Console)", Ui.func) {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://console.groq.com/keys")))
+        })
+        groqBox.addView(text(
+            "구글 계정으로 로그인 → ‘Create API Key’ → 이름은 아무거나 → 나온 키를 복사해서 위 칸에 붙여넣기. 카드 등록 없이 무료예요.\n" +
+                "· 답이 아주 빨라요. 무료 한도는 모델마다 따로라서 여러 모델에 나눠 보내요.\n" +
+                "· Gemini 키도 넣어 두었으면, Groq 가 한도에 닿을 때 Gemini 가 대신 고쳐요.",
+            12f, Ui.sub
+        ).pad(bottom = 8))
+        groqBox.addView(button("저장하고 테스트") { saveAndTestGroq() })
+        c3.addView(groqBox)
+
         testStatus = text("", 14f, Ui.green)
         c3.addView(testStatus)
         box.addView(c3)
@@ -224,7 +246,7 @@ class SetupActivity : Activity() {
             • 일부만 하려면 그 부분을 선택한 뒤 버튼
 
             개인정보
-            맞춤법·번역할 때 그 입력창 글만 고르신 엔진(네이버·구글, Gemini)으로 보내요.
+            맞춤법·번역할 때 그 입력창 글만 고르신 엔진(네이버·구글, Gemini, Groq)으로 보내요.
             폰 안 AI 를 쓰면 폰 밖으로 나가지 않아요. 비밀번호 칸에서는 꺼져 있어요.
             """.trimIndent(), 13f, Color.parseColor("#C8CAD0")
         ).apply { setLineSpacing(0f, 1.3f) }.pad(top = 8))
@@ -335,7 +357,9 @@ class SetupActivity : Activity() {
         fun paint(v: TextView, sel: Boolean) { v.background = Ui.round(if (sel) Ui.accent else Ui.func, dp(12).toFloat()) }
         paint(freeBtn, e == Prefs.ENGINE_FREE)
         paint(geminiBtn, e == Prefs.ENGINE_GEMINI)
+        paint(groqBtn, e == Prefs.ENGINE_GROQ)
         geminiBox.visibility = if (e == Prefs.ENGINE_GEMINI) View.VISIBLE else View.GONE
+        groqBox.visibility = if (e == Prefs.ENGINE_GROQ) View.VISIBLE else View.GONE
         styleBox.visibility = if (e != Prefs.ENGINE_FREE) View.VISIBLE else View.GONE
         testStatus.text = ""
         refresh()
@@ -343,6 +367,9 @@ class SetupActivity : Activity() {
 
     /** 지금 쓰는 엔진 한 줄 (첫 화면에 늘 보임) */
     private fun engineLabel(): String = when {
+        prefs.useGroq -> "엔진: Groq · 무료 (…${prefs.groqKey.takeLast(4)})" +
+            if (prefs.geminiKey.isNotBlank()) " · 예비: Gemini" else ""
+        prefs.engine == Prefs.ENGINE_GROQ -> "엔진: Groq 키가 없어서 기본 엔진(무료)으로 고쳐요"
         prefs.useGemini -> "엔진: Google Gemini API · 무료 버전 (…${prefs.geminiKey.takeLast(4)})"
         prefs.engine == Prefs.ENGINE_GEMINI -> "엔진: Gemini 키가 없어서 기본 엔진(무료)으로 고쳐요"
         else -> "엔진: 기본 (네이버·구글 무료)"
@@ -362,6 +389,33 @@ class SetupActivity : Activity() {
                 "✓ Google API 무료 버전 (…${key.takeLast(4)})\nAI Studio 에서 결제를 연결하지 않은 키는 무료예요. 결제를 연결한 적이 있으면 아래 버튼으로 확인하세요."
             }
         }
+    }
+
+    private fun saveAndTestGroq() {
+        prefs.groqKey = groqKeyField.text.toString()
+        if (prefs.groqKey.isBlank()) { testStatus.setTextColor(Color.parseColor("#FF6B6B")); testStatus.text = "Groq 키를 넣어 주세요."; return }
+        testStatus.setTextColor(Ui.sub)
+        testStatus.text = "Groq 테스트 중…"
+        val key = prefs.groqKey
+        val prompt = TextEngine.spellPrompt(prefs.keepTone, prefs.fixPunct)
+        Thread {
+            val r = runCatching {
+                runCatching { Groq.refreshModels(key) }.onFailure { if (it is Groq.GroqError && it.code == 401) throw it }
+                val t0 = System.currentTimeMillis()
+                val out = ToneGuard.keep("오늘 넘 피곤햇어용 ㅋㅋㅋ 낼 연락할께~", Groq.generate(key, prompt, "오늘 넘 피곤햇어용 ㅋㅋㅋ 낼 연락할께~"))
+                out to (System.currentTimeMillis() - t0)
+            }
+            runOnUiThread {
+                refresh()
+                r.onSuccess { (out, ms) ->
+                    testStatus.setTextColor(Ui.green)
+                    testStatus.text = "✓ Groq 키 정상! (모델: ${Groq.lastModel}, ${"%.1f".format(ms / 1000.0)}초)\n고친 예시: $out"
+                }.onFailure {
+                    testStatus.setTextColor(Color.parseColor("#FF6B6B"))
+                    testStatus.text = "✕ ${it.message}"
+                }
+            }
+        }.start()
     }
 
     private fun saveAndTest() {

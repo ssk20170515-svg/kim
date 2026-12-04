@@ -105,7 +105,7 @@ object Gemini {
     private val dead = HashSet<String>()                     // 없는 모델 (404)
 
     /** 모든 모델이 한도에 닿았을 때. [waitMs] 뒤에 다시 하면 됨 */
-    class Busy(val waitMs: Long) : IOException("잠시 후 다시 검사해요")
+    class Busy(waitMs: Long) : AiBusy(waitMs)
 
     /** 구글이 한도 초과(429)를 알려 줄 때 '무료 등급(free tier)' 한도라고 하면 "free" → 무료 키 확인 */
     @Volatile var tierHint: String? = null
