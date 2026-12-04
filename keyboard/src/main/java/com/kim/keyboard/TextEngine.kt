@@ -27,7 +27,7 @@ class TextEngine(context: Context) {
         if (aiOn) {
             val how = if (prefs.keepTone) "말투 그대로" else "표준어로 꼼꼼히"
             try {
-                val out = ai(spellPrompt(prefs.keepTone, prefs.fixPunct), text, live, fast = true)
+                val out = ai(spellPrompt(prefs.keepTone, prefs.fixPunct) + personal(), text, live, fast = true)
                 return Result(tone(text, out), "맞춤법 · $how ($aiName)")
             } catch (e: java.io.IOException) {
                 // 붐비거나 막혔으면 폰 안 AI 가 대신
@@ -48,8 +48,22 @@ class TextEngine(context: Context) {
         return runCatching { Result(tone(text, OnDevice.proofread(ctx, text)), "맞춤법 (폰 안 AI · 무료)") }.getOrNull()
     }
 
-    /** 말투 살리기면 AI 가 표준어로 바꾼 줄임말·끝 마침표를 되돌림 */
-    private fun tone(original: String, fixed: String) = if (prefs.keepTone) ToneGuard.keep(original, fixed) else fixed
+    /** 말투 살리기면 AI 가 표준어로 바꾼 줄임말·끝 마침표를 되돌리고, 사용자가 "고치지 마" 한 곳도 되돌림 */
+    private fun tone(original: String, fixed: String): String {
+        val f = if (prefs.keepTone) ToneGuard.keep(original, fixed) else fixed
+        val rejected = prefs.rejectedFixes.toHashSet()
+        if (rejected.isEmpty()) return f
+        val hunks = Diff.hunks(original, f)
+        val keep = hunks.indices.filter { (hunks[it].old(original).trim() to hunks[it].new(f).trim()) !in rejected }.toSet()
+        return if (keep.size == hunks.size) f else Diff.build(original, f, hunks, keep)
+    }
+
+    /** 이 사람이 일부러 쓰는 표현 (고치지 말라고 한 것들) → AI 에게 알려 줌 */
+    private fun personal(): String {
+        val words = prefs.rejectedFixes.map { it.first }.distinct().takeLast(40)
+        if (words.isEmpty()) return ""
+        return "\n\n이 사람이 일부러 이렇게 쓰는 표현이다. 아래 표현은 고치지 마라: " + words.joinToString(", ")
+    }
 
     fun translate(text: String, target: String, targetName: String): Result {
         if (aiOn) {

@@ -22,7 +22,14 @@ class LiveFixer(context: Context, private val target: Target, private val listen
     sealed class State {
         object Idle : State()
         class Checking(val text: String) : State()
-        class Suggest(val original: String, val fixed: String) : State()
+        /** 고칠 곳 제안. [hunks] 를 하나씩 눌러서 바꿀 수 있고, [applied] 는 이미 바꾼 것 */
+        class Suggest(
+            val original: String, val fixed: String,
+            val hunks: List<Diff.Hunk> = Diff.hunks(original, fixed), val applied: Set<Int> = emptySet(),
+        ) : State() {
+            /** 지금 입력창에 있어야 할 글 */
+            val current: String = Diff.build(original, fixed, hunks, applied)
+        }
         class Applied(val original: String, val fixed: String) : State()
         class Paused(val message: String) : State()
     }
@@ -49,7 +56,9 @@ class LiveFixer(context: Context, private val target: Target, private val listen
         gen++
         handler.removeCallbacks(runCheck)
         when (val s = state) {
-            is State.Suggest, is State.Checking -> set(State.Idle)
+            // 하나씩 바꾸는 중이면(입력창 글이 그대로면) 제안 유지
+            is State.Suggest -> if (target.peek() != s.current) set(State.Idle)
+            is State.Checking -> set(State.Idle)
             // 방금 고친 글 그대로면 되돌리기 버튼 유지, 이어서 썼으면 정리
             is State.Applied -> if (target.peek() != s.fixed) set(State.Idle)
             else -> {}
@@ -100,20 +109,45 @@ class LiveFixer(context: Context, private val target: Target, private val listen
         return changed <= maxOf(6, old.length / 2)
     }
 
-    /** 제안을 눌렀을 때 */
+    /** 제안 전체를 바꾸기 */
     fun applySuggestion() {
         val s = state as? State.Suggest ?: return
-        apply(s.original, s.fixed)
+        apply(s.original, s.fixed, from = s.current)
     }
 
-    private fun apply(original: String, fixed: String) {
-        if (target.peek() != original) { set(State.Idle); return }
-        if (target.replaceWhole(original, fixed)) {
+    /** 고칠 곳 하나를 눌렀을 때: 바꾸거나, 이미 바꾼 거면 되돌리기 (되돌린 건 다음부터 안 고침) */
+    fun toggle(i: Int) {
+        val s = state as? State.Suggest ?: return
+        if (i !in s.hunks.indices) return
+        val undoing = i in s.applied
+        if (undoing) prefs.rejectFix(s.hunks[i].old(s.original), s.hunks[i].new(s.fixed))
+        val next = State.Suggest(s.original, s.fixed, s.hunks, if (undoing) s.applied - i else s.applied + i)
+        if (target.peek() != s.current) { set(State.Idle); return }
+        if (!target.replaceWhole(s.current, next.current)) return
+        lastChecked = next.current
+        if (next.applied.size == s.hunks.size) {
+            set(State.Applied(s.original, s.fixed))
+            handler.removeCallbacks(clearApplied)
+            handler.postDelayed(clearApplied, 6000)
+        } else set(next)
+    }
+
+    /** 남은 제안은 무시 (그 고침들은 다음부터 안 함) */
+    fun dismissRest() {
+        val s = state as? State.Suggest ?: return
+        for ((k, h) in s.hunks.withIndex()) if (k !in s.applied) prefs.rejectFix(h.old(s.original), h.new(s.fixed))
+        lastChecked = s.current
+        set(State.Idle)
+    }
+
+    private fun apply(original: String, fixed: String, from: String = original) {
+        if (target.peek() != from) { set(State.Idle); return }
+        if (target.replaceWhole(from, fixed)) {
             lastChecked = fixed
             set(State.Applied(original, fixed))
             handler.removeCallbacks(clearApplied)
             handler.postDelayed(clearApplied, 6000)
-        } else {
+        } else if (from == original) {
             set(State.Suggest(original, fixed))
         }
     }

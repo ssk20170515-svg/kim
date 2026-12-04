@@ -28,6 +28,7 @@ class SetupActivity : Activity() {
     private lateinit var geminiBtn: TextView
     private lateinit var geminiBox: LinearLayout
     private lateinit var groqBtn: TextView
+    private lateinit var rejectStatus: TextView
     private lateinit var groqBox: LinearLayout
     private lateinit var groqKeyField: EditText
     private lateinit var styleBox: LinearLayout
@@ -93,7 +94,7 @@ class SetupActivity : Activity() {
 
         // ---------- 실시간 맞춤법 ----------
         val c0 = card("실시간 맞춤법")
-        c0.addView(text("글을 쓰다가 잠깐 멈추면 알아서 검사해서 틀린 곳을 고쳐요. 고친 글자는 초록색으로 보이고, 마음에 안 들면 ‘되돌리기’를 누르세요.", 14f, Ui.sub).pad(bottom = 10))
+        c0.addView(text("글을 쓰다가 잠깐 멈추면 알아서 검사해요. 키보드 맨 윗줄에 고칠 곳이 [틀린 말 → 고친 말] 버튼으로 하나씩 나와요.", 14f, Ui.sub).pad(bottom = 10))
         val liveRow = LinearLayout(this)
         liveOnBtn = button("켜기", Ui.func) { setLive(true, prefs.autoApply) }
         liveOffBtn = button("끄기", Ui.func) { setLive(false, prefs.autoApply) }
@@ -102,11 +103,22 @@ class SetupActivity : Activity() {
         c0.addView(liveRow)
         val autoRow = LinearLayout(this)
         autoBtn = button("바로 고치기", Ui.func) { setLive(prefs.liveFix, true) }
-        tapBtn = button("눌러서 고치기", Ui.func) { setLive(prefs.liveFix, false) }
-        autoRow.addView(autoBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
-        autoRow.addView(tapBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        tapBtn = button("눌러서 고치기 (추천)", Ui.func) { setLive(prefs.liveFix, false) }
+        autoRow.addView(tapBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        autoRow.addView(autoBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         c0.addView(autoRow)
-        c0.addView(text("바로 고치기: 멈추면 자동으로 바뀜 (되돌리기 가능)\n눌러서 고치기: 고친 글을 보여 주고, 눌러야 바뀜", 12f, Ui.sub))
+        c0.addView(text(
+            "눌러서 고치기: 고칠 곳 버튼을 누른 것만 바뀌어요. 바꾼 걸 다시 누르면 되돌려요. [모두] 는 한 번에 다, ✕ 는 나머지 무시.\n" +
+                "바로 고치기: 멈추면 자동으로 다 바뀜 (되돌리기 가능)\n" +
+                "· 되돌리거나 ✕ 로 무시한 표현은 내 말투로 기억해서 다음부터 안 고쳐요.",
+            12f, Ui.sub
+        ))
+        rejectStatus = text("", 12f, Ui.sub).pad(top = 6)
+        c0.addView(rejectStatus)
+        c0.addView(button("기억한 내 말투 지우기", Ui.func) {
+            prefs.rejectedFixes = emptyList()
+            refresh()
+        })
         box.addView(c0)
 
         // ---------- 키보드 위에 보이는 모양 ----------
@@ -340,6 +352,9 @@ class SetupActivity : Activity() {
 
     private fun refresh() {
         showTier()
+        val rej = prefs.rejectedFixes
+        rejectStatus.text = if (rej.isEmpty()) "기억한 내 말투: 아직 없어요"
+        else "기억한 내 말투 ${rej.size}개: " + rej.takeLast(8).reversed().joinToString(", ") { it.first } + if (rej.size > 8) " …" else ""
         val a11y = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
         val on = a11y.contains("$packageName/")
         val diag = prefs.diag

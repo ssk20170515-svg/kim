@@ -11,6 +11,10 @@ class Prefs(context: Context) {
         if (sp.contains("claude_key") || sp.contains("claude_model")) {
             sp.edit().remove("claude_key").remove("claude_model").apply()
         }
+        // 1.24: 실시간 맞춤법은 '눌러서 고치기'(고칠 곳을 하나씩 눌러서 바꾸기)를 기본으로
+        if (!sp.getBoolean("tap_default_v124", false)) {
+            sp.edit().putBoolean("auto_apply", false).putBoolean("tap_default_v124", true).apply()
+        }
     }
 
     /** "free" = 네이버·구글 공개 주소, "gemini" = Gemini API */
@@ -52,7 +56,7 @@ class Prefs(context: Context) {
 
     /** true = 바로 고치기(되돌리기 가능), false = 고친 글을 보여 주고 눌러야 고침 */
     var autoApply: Boolean
-        get() = sp.getBoolean("auto_apply", true)
+        get() = sp.getBoolean("auto_apply", false)
         set(v) = sp.edit().putBoolean("auto_apply", v).apply()
 
     /** 폰 안 AI(Gemini Nano)가 되는 폰이면 맞춤법은 그걸 먼저 씀 (무료·무제한) */
@@ -81,6 +85,19 @@ class Prefs(context: Context) {
     var lastStyle: String
         get() = sp.getString("last_style", "polite") ?: "polite"
         set(v) = sp.edit().putString("last_style", v).apply()
+
+    /** 사용자가 "이건 고치지 마" 한 것들 (원래 → 고친 글). 다음부터 안 고치고, AI 에게도 알려 줌 */
+    var rejectedFixes: List<Pair<String, String>>
+        get() = (sp.getString("rejected_fixes", "") ?: "").split('\n').mapNotNull { line ->
+            line.split('\u0001').takeIf { it.size == 2 && it[0].isNotBlank() }?.let { it[0] to it[1] }
+        }
+        set(v) = sp.edit().putString("rejected_fixes", v.distinct().takeLast(200).joinToString("\n") { "${it.first}\u0001${it.second}" }).apply()
+
+    fun rejectFix(old: String, new: String) {
+        val o = old.trim(); val n = new.trim()
+        if (o.isEmpty() || o == n) return
+        rejectedFixes = rejectedFixes.filter { it != (o to n) } + (o to n)
+    }
 
     var diag: String
         get() = sp.getString("diag", "") ?: ""

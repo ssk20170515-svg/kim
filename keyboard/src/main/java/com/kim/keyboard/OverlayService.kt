@@ -14,6 +14,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
+import android.text.style.StrikethroughSpan
 import android.text.style.UnderlineSpan
 import android.view.Gravity
 import android.view.MotionEvent
@@ -22,6 +23,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
@@ -66,6 +68,9 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private var icon: TextView? = null
     private var line: LinearLayout? = null
     private var lineText: TextView? = null
+    /** 고칠 곳을 하나씩 누르는 버튼들 (제안이 있을 때 글 대신 보임) */
+    private var lineChipScroll: HorizontalScrollView? = null
+    private var lineChips: LinearLayout? = null
     private var lineAction: TextView? = null
     private var linePolish: TextView? = null
     private var lineLp: WindowManager.LayoutParams? = null
@@ -587,6 +592,13 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
             setOnLongClickListener { live.dismiss(); true }
         }
         row.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        val chips = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
+        val chipScroll = HorizontalScrollView(c).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+            addView(chips, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        row.addView(chipScroll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         val chipH = h - dp(8)
         fun add(v: TextView, width: Int = dp(44)) =
             row.addView(v, LinearLayout.LayoutParams(width, chipH).apply { leftMargin = dp(4) })
@@ -610,6 +622,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
             this.y = y
         }
         line = row; lineText = t; lineAction = action; linePolish = pc; lineLp = p
+        lineChipScroll = chipScroll; lineChips = chips
         renderLine()
         wm.addView(row, p)
         row.post { calibrate(row, p) { (top - yOffset).coerceAtLeast(0) } }
@@ -639,11 +652,14 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         lastLineKey = key
         linePolish?.visibility = if (assist.engine.aiOn) View.VISIBLE else View.GONE
         action.visibility = View.GONE
+        val suggesting = st is LiveFixer.State.Suggest
+        t.visibility = if (suggesting) View.GONE else View.VISIBLE
+        lineChipScroll?.visibility = if (suggesting) View.VISIBLE else View.GONE
         when (st) {
             is LiveFixer.State.Suggest -> {
-                t.text = SpannableStringBuilder("✓ ").append(highlight(st.original, st.fixed))
-                t.setTextColor(Color.WHITE)
-                action.text = "바꾸기"; action.visibility = View.VISIBLE
+                renderHunks(st)
+                // 두 곳 이상 남았으면 한 번에 다 바꾸는 버튼
+                if (st.hunks.size - st.applied.size >= 2) { action.text = "모두"; action.visibility = View.VISIBLE }
             }
             is LiveFixer.State.Applied -> {
                 t.text = SpannableStringBuilder("고쳤어요  ").append(highlight(st.original, st.fixed))
@@ -664,12 +680,44 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
 
     private fun oneLine(s: String) = s.replace('\n', ' ').let { if (it.length > 200) it.takeLast(200) else it }
 
+    /** 고칠 곳마다 버튼: [피곤햇어 → 피곤했어] 누르면 그것만 바뀜, [✓ 피곤했어] 다시 누르면 되돌림 */
+    private fun renderHunks(st: LiveFixer.State.Suggest) {
+        val row = lineChips ?: return
+        row.removeAllViews()
+        val h = ((lineLp?.height ?: dp(46)) - dp(10)).coerceAtLeast(dp(28))
+        fun short(s: String) = s.replace('\n', ' ').trim().let { if (it.length > 14) "…" + it.takeLast(12) else it }
+        for ((k, hk) in st.hunks.withIndex()) {
+            val o = short(hk.old(st.original))
+            val n = short(hk.new(st.fixed))
+            val applied = k in st.applied
+            val label: CharSequence = if (applied) "✓ $n" else SpannableStringBuilder().apply {
+                append(o.ifEmpty { "␣" })
+                setSpan(StrikethroughSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(Color.parseColor("#9A9CA2")), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                append(" → ")
+                val s0 = length
+                append(n.ifEmpty { "(지움)" })
+                setSpan(ForegroundColorSpan(Ui.green), s0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            val chip = Ui.chip(this, "", if (applied) Color.parseColor("#1F5136") else Ui.func) { live.toggle(k) }.apply {
+                text = label
+                textSize = 14f
+                setPadding(dp(10), 0, dp(10), 0)
+            }
+            row.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, h).apply { rightMargin = dp(4) })
+        }
+        // 남은 건 안 고치기 (다음부터도 안 고침)
+        row.addView(Ui.chip(this, "✕", Ui.func, Ui.sub) { live.dismissRest() }.apply { textSize = 13f },
+            LinearLayout.LayoutParams(dp(34), h))
+    }
+
     private var lastLineKey = ""
 
     private fun removeLine() {
         lastLineKey = ""
         line?.let { runCatching { wm.removeViewImmediate(it) } }
         line = null; lineText = null; lineAction = null; linePolish = null; lineLp = null
+        lineChipScroll = null; lineChips = null
     }
 
     // ================= 늘 보이는 버튼 줄 (키보드 맨 윗줄 오른쪽에 겹쳐서) =================
