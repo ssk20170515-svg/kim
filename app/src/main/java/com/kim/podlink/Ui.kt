@@ -432,6 +432,26 @@ private fun SettingsCard(
                 )
             }
             Spacer(Modifier.height(14.dp))
+            run {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val prefs = ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+                var ear by remember { mutableStateOf(prefs.getBoolean(EarDetection.KEY_ENABLED, true)) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("자동 귀 감지", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("아이폰처럼 귀에서 빼면 멈추고, 다시 끼면 이어서 재생 (직접 연결됐을 때 작동)", color = TextSub, fontSize = 13.sp)
+                    }
+                    Switch(
+                        checked = ear,
+                        onCheckedChange = {
+                            ear = it
+                            prefs.edit().putBoolean(EarDetection.KEY_ENABLED, it).apply()
+                        },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Green),
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("왼쪽/오른쪽 바꾸기", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)

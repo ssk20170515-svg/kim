@@ -31,6 +31,7 @@ object AapClient {
     val status: StateFlow<String> = _status
 
     @Volatile private var running = false
+    @Volatile private var appContext: Context? = null
     @Volatile private var socket: BluetoothSocket? = null
     private var thread: Thread? = null
     private val wake = Object()
@@ -41,6 +42,7 @@ object AapClient {
         if (running) return
         running = true
         val app = context.applicationContext
+        appContext = app
         thread = Thread({ autoLoop(app) }, "aap").also { it.start() }
     }
 
@@ -90,6 +92,7 @@ object AapClient {
                 }
                 socket = null
                 PodRepository.onAapDisconnected()
+                EarDetection.reset()
             }
             if (!running) break
             // 화면을 보고 있으면 자주, 아니면 가끔 다시 시도 (에어팟이 다시 연결되면 kick()으로 바로 깨어남)
@@ -153,6 +156,11 @@ object AapClient {
     }
 
     private fun handle(p: ByteArray) {
+        // 착용 상태: 04 00 04 00 06 00 [주 유닛] [보조 유닛]  (0 귀에 있음, 1 귀 밖, 2 케이스 안)
+        if (p.size >= 8 && p.u(0) == 0x04 && p.u(1) == 0x00 && p.u(2) == 0x04 && p.u(3) == 0x00 && p.u(4) == 0x06 && p.u(5) == 0x00) {
+            appContext?.let { EarDetection.onEarState(it, p.u(6), p.u(7)) }
+            return
+        }
         // 배터리: 04 00 04 00 04 00 [개수] ([종류] 01 [잔량] [상태] 01)...
         if (p.size >= 7 && p.u(0) == 0x04 && p.u(1) == 0x00 && p.u(2) == 0x04 && p.u(3) == 0x00 && p.u(4) == 0x04 && p.u(5) == 0x00) {
             val count = p.u(6)

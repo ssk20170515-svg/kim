@@ -130,6 +130,9 @@ class PodService : Service() {
                 PodRepository.prune(SystemClock.elapsedRealtime())
                 updateNotification()
                 recordSeen(force = false)
+                if (getSystemService(AudioManager::class.java)?.isMusicActive == true) {
+                    EarDetection.lastMusicActiveAt = SystemClock.elapsedRealtime()
+                }
                 updateWidget()
                 delay(1_000)
             }
