@@ -213,7 +213,7 @@ class SetupActivity : Activity() {
             prefs.customRule = ruleField.text.toString()
             android.widget.Toast.makeText(this, "저장했어요", android.widget.Toast.LENGTH_SHORT).show()
         })
-        styleBox.addView(text("맞춤법·말투·번역·명령 모두에서 이 규칙을 먼저 따라요.", 12f, Ui.sub).pad(bottom = 6))
+        styleBox.addView(text("맞춤법·말투·번역 모두에서 이 규칙을 먼저 따라요.", 12f, Ui.sub).pad(bottom = 6))
         c3.addView(styleBox)
 
         // Gemini
@@ -274,9 +274,6 @@ class SetupActivity : Activity() {
             • 文A 번역: 한글은 영어로, 다른 말은 한국어로. 결과 아래에서 언어 바꾸기
             • 말투 (AI 엔진): 공손하게 · 딱딱하게(회사용) · ✨ 다듬기 중 골라서 바꾸기
               ✓ 맞춤법 결과 아래에서도 바로 고를 수 있어요
-            • 명령 (AI 엔진): 글 뒤에 // 와 시킬 말을 쓰면 맨 윗줄에 [실행]
-              예) 내일 늦을 것 같아 //공손하게 사과하는 말로
-              예) //친구 생일 축하 메시지 짧게 써줘
             • 일부만 하려면 그 부분을 선택한 뒤 버튼
 
             개인정보

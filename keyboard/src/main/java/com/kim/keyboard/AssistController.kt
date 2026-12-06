@@ -75,24 +75,6 @@ class AssistController(private val context: Context, private val target: Target)
         }
     }
 
-    /** 입력창의 "보낼 글 //명령" 을 AI 가 명령대로 */
-    fun command() {
-        if (!engine.aiOn) {
-            panel?.showMessage("명령은 AI 엔진이 필요해요", "맞춤키보드 앱 → AI 엔진에서 Groq 나 Gemini 키를 넣어 주세요 (무료).")
-            target.onPanelChanged()
-            return
-        }
-        run("AI 가 명령대로 하는 중…", null) { snap ->
-            val c = Cmd.parse(snap.text)
-            if (c == null || c.second.isBlank()) {
-                Out.Message("명령이 없어요", "글 뒤에 // 를 쓰고 명령을 적어 보세요.\n예) 내일 늦을 것 같아 //공손하게 사과하는 말로")
-            } else {
-                val r = engine.command(c.first, c.second)
-                Out.Show(r.title, r.text, null, null)
-            }
-        }
-    }
-
     private sealed class Out {
         class Message(val title: String, val body: String) : Out()
         class Show(
