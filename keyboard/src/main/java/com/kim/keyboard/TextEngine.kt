@@ -27,7 +27,7 @@ class TextEngine(context: Context) {
         if (aiOn) {
             val how = if (prefs.keepTone) "말투 그대로" else "표준어로 꼼꼼히"
             try {
-                val out = ai(spellPrompt(prefs.keepTone, prefs.fixPunct) + personal(), text, live, fast = true)
+                val out = ai(spellPrompt(prefs.keepTone, prefs.fixPunct) + personal() + rules(), text, live, fast = true)
                 return Result(tone(text, out), "맞춤법 · $how ($aiName)")
             } catch (e: java.io.IOException) {
                 // 붐비거나 막혔으면 폰 안 AI 가 대신
@@ -67,7 +67,7 @@ class TextEngine(context: Context) {
 
     fun translate(text: String, target: String, targetName: String): Result {
         if (aiOn) {
-            val out = ai(TRANSLATE_PROMPT.replace("{LANG}", targetName), text)
+            val out = ai(TRANSLATE_PROMPT.replace("{LANG}", targetName) + rules(), text)
             return Result(out, "번역 → $targetName ($aiName)")
         }
         val r = TextTools.translate(text, target)
@@ -82,7 +82,19 @@ class TextEngine(context: Context) {
             STYLE_FORMAL -> FORMAL_PROMPT to "딱딱하게"
             else -> POLISH_PROMPT to "다듬기"
         }
-        return Result(ai(prompt, JamoFix.repair(text), fast = true), "$name ($aiName)")
+        return Result(ai(prompt + rules(), JamoFix.repair(text), fast = true), "$name ($aiName)")
+    }
+
+    /** 명령: "보낼 글 //명령" 에서 명령대로 글을 바꾸거나 새로 씀 */
+    fun command(message: String, cmd: String): Result {
+        val out = ai(COMMAND_PROMPT.replace("{CMD}", cmd) + rules(), message.ifBlank { "(빈 메시지)" }, fast = true)
+        return Result(out, "명령: ${cmd.take(24)} ($aiName)")
+    }
+
+    /** 설정의 '내 규칙' */
+    private fun rules(): String {
+        val r = prefs.customRule.trim()
+        return if (r.isEmpty()) "" else "\n\n다음은 사용자가 직접 정한 규칙이다. 다른 지시보다 먼저 따라라:\n$r"
     }
 
     private fun ai(system: String, text: String, live: Boolean = false, fast: Boolean = false): String {
@@ -237,6 +249,14 @@ class TextEngine(context: Context) {
 출력: 내일 회의는 몇 시입니까? 관련 자료를 보내 주시기 바랍니다.
 입력: 알겟어 ㅋㅋ 이따 연락할께
 출력: 알겠습니다. 이후에 연락드리겠습니다.$COMMON""".trimIndent()
+
+        val COMMAND_PROMPT = """
+너는 메신저 메시지 도우미다. 사용자가 쓴 메시지를 아래 지시대로 바꿔라.
+지시: {CMD}
+  - 지시가 바꾸라고 한 것 말고는 메시지의 뜻과 내용을 그대로 둬라.
+  - 메시지가 비어 있거나, 지시가 새 글을 써 달라는 것이면 지시에 맞는 메시지를 새로 써라.
+  - 맞춤법과 띄어쓰기도 바르게 써라.
+설명, 따옴표, 머리말 없이 상대에게 보낼 메시지만 출력해라.""".trimIndent()
 
         val POLISH_PROMPT = """
 너는 메신저 메시지 다듬기 도우미다.

@@ -73,6 +73,7 @@ class LiveFixer(context: Context, private val target: Target, private val listen
         val trimmed = text.trim()
         if (trimmed.length < 2 || text.length > engine.maxLength) return
         if (!trimmed.any { it.isLetter() }) return
+        if (Cmd.parse(text) != null) return // "//명령" 을 쓰는 중이면 맞춤법 검사 안 함
         if (text == lastChecked || text in ignored) return
         lastChecked = text
         val myGen = gen

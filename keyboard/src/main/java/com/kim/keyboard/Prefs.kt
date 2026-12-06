@@ -99,6 +99,11 @@ class Prefs(context: Context) {
         rejectedFixes = rejectedFixes.filter { it != (o to n) } + (o to n)
     }
 
+    /** 내 규칙: AI 에게 늘 하는 말 (맞춤법·말투·번역·명령 모두에 먼저 적용) */
+    var customRule: String
+        get() = sp.getString("custom_rule", "") ?: ""
+        set(v) = sp.edit().putString("custom_rule", v.trim()).apply()
+
     var diag: String
         get() = sp.getString("diag", "") ?: ""
         set(v) = sp.edit().putString("diag", v).apply()

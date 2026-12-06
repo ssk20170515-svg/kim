@@ -632,7 +632,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         when (live.state) {
             is LiveFixer.State.Suggest -> live.applySuggestion()
             is LiveFixer.State.Applied -> live.undo()
-            else -> {}
+            else -> if (Cmd.parse(typed) != null) { openPanel(); assist.command(); onPanelChanged() }
         }
     }
 
@@ -672,8 +672,16 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
             }
             is LiveFixer.State.Paused -> { t.text = st.message; t.setTextColor(Ui.sub) }
             else -> {
-                t.text = if (typed.isBlank()) (if (live.enabled) "쓰다가 멈추면 맞춤법을 바로 고쳐요" else "") else oneLine(typed)
-                t.setTextColor(if (typed.isBlank()) Color.parseColor("#6E7076") else Color.parseColor("#E6E7EA"))
+                val cmd = Cmd.parse(typed)
+                if (cmd != null) {
+                    // "//명령" 쓰는 중 → [실행] 누르면 AI 가 명령대로
+                    t.text = if (cmd.second.isBlank()) "// 뒤에 AI 에게 시킬 말을 쓰세요" else "명령: ${cmd.second}"
+                    t.setTextColor(Ui.purple)
+                    action.text = "실행"; action.visibility = View.VISIBLE
+                } else {
+                    t.text = if (typed.isBlank()) (if (live.enabled) "쓰다가 멈추면 맞춤법을 바로 고쳐요" else "") else oneLine(typed)
+                    t.setTextColor(if (typed.isBlank()) Color.parseColor("#6E7076") else Color.parseColor("#E6E7EA"))
+                }
             }
         }
     }
