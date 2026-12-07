@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -178,15 +179,23 @@ fun PodLinkScreen(
         CaseCard(s?.case ?: state.lastCase, isLive = s?.case != null && !stale, charging = s?.caseCharging == true)
 
         LiveLabel(state, now, connected)
-        if (connected && !state.aapActive) {
+        val aapLinked by AapClient.linked.collectAsState()
+        val ear by AapClient.ear.collectAsState()
+        if (connected || aapLinked) {
             val aap by AapClient.status.collectAsState()
+            val earText = ear?.let { (a, b) ->
+                fun t(v: Int) = when (v) { 0 -> "귀"; 1 -> "밖"; 2 -> "케이스"; else -> "?" }
+                " · 착용: ${t(a)}/${t(b)}"
+            } ?: if (aapLinked) " · 착용 정보 아직 없음" else ""
             Text(
-                "직접 연결: $aap",
+                "직접 연결: $aap$earText",
                 color = TextSub, fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
+
+        if (aapLinked) NoiseControlCard()
 
         FindCard(
             connected = connected,
@@ -704,6 +713,40 @@ private fun FindMyCard(
             if (connected) {
                 Spacer(Modifier.height(10.dp))
                 Text("연결돼 있으면 위의 '소리 울리기'가 가장 빨라요.", color = TextSub, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoiseControlCard() {
+    val mode by AapClient.noiseMode.collectAsState()
+    Card(Modifier.fillMaxWidth()) {
+        Column {
+            Text("소음 제어", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text("노이즈 캔슬링을 지원하는 에어팟에서만 작동해요.", color = TextSub, fontSize = 13.sp)
+            Spacer(Modifier.height(12.dp))
+            val modes = listOf(1 to "끔", 2 to "노이즈\n캔슬링", 3 to "주변음\n허용", 4 to "적응형")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                modes.forEach { (m, label) ->
+                    val selected = mode == m
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(60.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) Blue else Track)
+                            .clickable { AapClient.setNoiseMode(m) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label, color = if (selected) Color.White else TextMain,
+                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 16.sp,
+                        )
+                    }
+                }
             }
         }
     }

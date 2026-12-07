@@ -26,6 +26,31 @@ object AapClient {
     private val SET_FEATURES = hex("04 00 04 00 4d 00 ff 00 00 00 00 00 00 00")
     private val REQUEST_NOTIFICATIONS = hex("04 00 04 00 0f 00 ff ff ff ff")
 
+    /** 직접 연결이 살아 있는지 (배터리를 아직 못 받았어도) */
+    private val _linked = MutableStateFlow(false)
+    val linked: StateFlow<Boolean> = _linked
+
+    /** 귀 착용 상태 (주 유닛, 보조 유닛): 0 귀에 있음, 1 귀 밖, 2 케이스 안. 모르면 null */
+    private val _ear = MutableStateFlow<Pair<Int, Int>?>(null)
+    val ear: StateFlow<Pair<Int, Int>?> = _ear
+
+    /** 소음 제어 모드: 1 끔, 2 노이즈 캔슬링, 3 주변음 허용, 4 적응형. 모르면 null */
+    private val _noiseMode = MutableStateFlow<Int?>(null)
+    val noiseMode: StateFlow<Int?> = _noiseMode
+
+    /** 소음 제어 모드 바꾸기 */
+    fun setNoiseMode(mode: Int) {
+        val s = socket ?: return
+        Thread {
+            try {
+                s.outputStream.write(byteArrayOf(0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0D, mode.toByte(), 0x00, 0x00, 0x00))
+                s.outputStream.flush()
+                _noiseMode.value = mode
+            } catch (_: Exception) {
+            }
+        }.start()
+    }
+
     private val _status = MutableStateFlow("아직 시도 안 함")
     /** 진단용 상태 문구 */
     val status: StateFlow<String> = _status
@@ -91,6 +116,8 @@ object AapClient {
                 } catch (_: Exception) {
                 }
                 socket = null
+                _linked.value = false
+                _ear.value = null
                 PodRepository.onAapDisconnected()
                 EarDetection.reset()
             }
@@ -137,6 +164,7 @@ object AapClient {
         socket = s
         s.connect()
         _status.value = "접속됨 · 배터리 기다리는 중"
+        _linked.value = true
         val out = s.outputStream
         out.write(HANDSHAKE)
         SystemClock.sleep(150)
@@ -153,12 +181,19 @@ object AapClient {
             handle(buf.copyOf(n))
         }
         _status.value = "연결 끊김"
+        _linked.value = false
     }
 
     private fun handle(p: ByteArray) {
         // 착용 상태: 04 00 04 00 06 00 [주 유닛] [보조 유닛]  (0 귀에 있음, 1 귀 밖, 2 케이스 안)
         if (p.size >= 8 && p.u(0) == 0x04 && p.u(1) == 0x00 && p.u(2) == 0x04 && p.u(3) == 0x00 && p.u(4) == 0x06 && p.u(5) == 0x00) {
+            _ear.value = p.u(6) to p.u(7)
             appContext?.let { EarDetection.onEarState(it, p.u(6), p.u(7)) }
+            return
+        }
+        // 소음 제어 모드 알림: 04 00 04 00 09 00 0D [모드] ...
+        if (p.size >= 8 && p.u(0) == 0x04 && p.u(2) == 0x04 && p.u(4) == 0x09 && p.u(5) == 0x00 && p.u(6) == 0x0D) {
+            _noiseMode.value = p.u(7)
             return
         }
         // 배터리: 04 00 04 00 04 00 [개수] ([종류] 01 [잔량] [상태] 01)...
