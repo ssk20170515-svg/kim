@@ -57,6 +57,8 @@ object AapClient {
 
     @Volatile private var running = false
     @Volatile private var appContext: Context? = null
+    private var failStreak = 0
+    @Volatile private var linkedThisRound = false
     @Volatile private var socket: BluetoothSocket? = null
     private var thread: Thread? = null
     private val wake = Object()
@@ -123,7 +125,11 @@ object AapClient {
             }
             if (!running) break
             // 화면을 보고 있으면 자주, 아니면 가끔 다시 시도 (에어팟이 다시 연결되면 kick()으로 바로 깨어남)
-            val wait = if (PodRepository.uiVisible.value) 4_000L else 20_000L
+            // 실패가 이어지면 점점 덜 자주 시도 (자꾸 접속을 시도하면 이어폰 소리가 끊길 수 있음)
+            failStreak = if (linkedThisRound) 0 else failStreak + 1
+            linkedThisRound = false
+            val base = if (PodRepository.uiVisible.value) 15_000L else 60_000L
+            val wait = (base * minOf(failStreak, 4).coerceAtLeast(1))
             synchronized(wake) { wake.wait(wait) }
         }
     }
@@ -165,6 +171,7 @@ object AapClient {
         s.connect()
         _status.value = "접속됨 · 배터리 기다리는 중"
         _linked.value = true
+        linkedThisRound = true
         val out = s.outputStream
         out.write(HANDSHAKE)
         SystemClock.sleep(150)

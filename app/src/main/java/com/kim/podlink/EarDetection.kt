@@ -25,7 +25,7 @@ object EarDetection {
     @Volatile var lastMusicActiveAt = 0L
 
     fun enabled(context: Context) =
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
 
     @Synchronized
     fun onEarState(context: Context, primary: Int, secondary: Int) {

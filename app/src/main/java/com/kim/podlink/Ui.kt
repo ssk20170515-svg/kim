@@ -444,7 +444,7 @@ private fun SettingsCard(
             run {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
                 val prefs = ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
-                var ear by remember { mutableStateOf(prefs.getBoolean(EarDetection.KEY_ENABLED, true)) }
+                var ear by remember { mutableStateOf(prefs.getBoolean(EarDetection.KEY_ENABLED, false)) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("자동 귀 감지", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
