@@ -47,10 +47,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private val Bg = Color(0xFF0E1116)
 private val CardBg = Color(0xFF161B22)
@@ -196,6 +199,8 @@ fun PodLinkScreen(
         }
 
         if (aapLinked) NoiseControlCard()
+
+        SwitchCard(onOpenBluetoothSettings)
 
         FindCard(
             connected = connected,
@@ -749,6 +754,57 @@ private fun NoiseControlCard() {
                     }
                 }
             }
+        }
+    }
+}
+
+/** 다른 기기(아이패드 등)에 있는 에어팟을 갤럭시로 데려오기 (실험) */
+@Composable
+private fun SwitchCard(onOpenBluetoothSettings: () -> Unit) {
+    val context = LocalContext.current
+    val pods by produceState(emptyList<PodSwitcher.Pods>()) {
+        while (true) {
+            value = withContext(Dispatchers.IO) { PodSwitcher.list(context) }
+            delay(2_000)
+        }
+    }
+    val busy by PodSwitcher.busy.collectAsState()
+    val result by PodSwitcher.result.collectAsState()
+    if (pods.isEmpty()) return
+    Card(Modifier.fillMaxWidth()) {
+        Column {
+            Text("에어팟 가져오기", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "아이패드 등 다른 기기에서 쓰던 에어팟을 갤럭시로 데려와요. 케이스를 열고 휴대폰 가까이에서 눌러 주세요. (실험)",
+                color = TextSub, fontSize = 13.sp, lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            pods.forEach { p ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (p.connected) "갤럭시에 연결됨" else "연결 안 됨",
+                            color = if (p.connected) Green else TextSub, fontSize = 13.sp,
+                        )
+                    }
+                    if (!p.connected) {
+                        Button(
+                            onClick = { PodSwitcher.pull(context, p.address) },
+                            enabled = busy == null,
+                            colors = ButtonDefaults.buttonColors(containerColor = Blue),
+                        ) {
+                            Text(if (busy == p.address) "가져오는 중…" else "갤럭시로", color = Color.White)
+                        }
+                    }
+                }
+            }
+            result?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, color = if (it.startsWith("✅")) Green else Orange, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+            TextButton(onClick = onOpenBluetoothSettings) { Text("블루투스 설정 열기", color = Blue) }
         }
     }
 }

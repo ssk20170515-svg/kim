@@ -22,7 +22,7 @@ object AapClient {
     private const val PSM = 0x1001
     private const val TYPE_L2CAP = 3
 
-    private val HANDSHAKE = hex("00 00 04 00 01 00 02 00 00 00 00 00 00 00 00 00")
+    internal val HANDSHAKE = hex("00 00 04 00 01 00 02 00 00 00 00 00 00 00 00 00")
     private val SET_FEATURES = hex("04 00 04 00 4d 00 ff 00 00 00 00 00 00 00")
     private val REQUEST_NOTIFICATIONS = hex("04 00 04 00 0f 00 ff ff ff ff")
 
@@ -253,7 +253,7 @@ object AapClient {
     }
 
     /** 숨은 API로 BR/EDR L2CAP 소켓을 만든다. 안드로이드 버전마다 방법이 달라 여러 개를 시도 */
-    private fun createSocket(device: BluetoothDevice): BluetoothSocket {
+    internal fun createSocket(device: BluetoothDevice): BluetoothSocket {
         val errors = mutableListOf<String>()
         for (name in listOf("createInsecureL2capSocket", "createL2capSocket")) {
             try {
