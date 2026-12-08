@@ -74,6 +74,8 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private var lineAction: TextView? = null
     private var linePolish: TextView? = null
     private var lineLp: WindowManager.LayoutParams? = null
+    /** 줄을 어느 키보드 자리에 맞춰 놓았는지 */
+    private var linePlacedFor: Rect? = null
     /** 사용자가 ⌄ 로 줄을 잠깐 접었는지 (키보드를 다시 열면 풀림) */
     private var lineHidden = false
     /** 입력창의 지금 글 (줄에 보여 줄 것) */
@@ -103,7 +105,11 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private var imeTop = -1
     /** 창의 y 값과 실제 화면 위치의 차이 (상태 표시줄 등) — 한 번 재서 보정 */
     private var yOffset = 0
-    private var calibrated = false
+    /** 키보드 창이 움직이는 중인지 보려고: 마지막으로 본 자리와 그때 시각 */
+    private val seenRect = Rect()
+    private var seenAt = 0L
+    /** 키보드가 멈출 때까지 기다렸다가 다시 볼 시간 (0 이면 평소대로) */
+    private var settleWait = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -204,8 +210,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
             // 창이 바뀐 직후 1초쯤은 자주 확인 (키보드가 내려가는 걸 바로 잡아 줄을 지움),
             // 그 뒤엔 가끔만 (배터리·렉 줄임)
             handler.removeCallbacks(this)
+            val settle = settleWait
+            settleWait = 0
             if (imeTop >= 0) {
-                handler.postDelayed(this, if (burst-- > 0) 150L else 3000L)
+                handler.postDelayed(this, if (settle > 0) settle else if (burst-- > 0) 150L else 3000L)
             } else if (retries-- > 0) {
                 // 키보드가 올라오는 중(애니메이션)이라 아직 못 봤을 수 있음 → 조금 뒤 다시
                 handler.postDelayed(this, 350)
@@ -226,6 +234,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         ime.getBoundsInScreen(r)
         if (r.height() < dp(80)) { note("키보드 창이 너무 작음 ${r.height()}px"); imeTop = -1; removeAll(); return }
         val changed = r.top != imeTop
+        if (r != seenRect) { seenRect.set(r); seenAt = android.os.SystemClock.uptimeMillis() }
         if (imeTop < 0) {
             readImePkg() // 키보드가 새로 올라옴 → 키보드 앱이 바뀌었을 수도
             // 실시간 맞춤법을 쓰면 미리 구글에 연결해 둠 → 첫 검사가 빨라짐
@@ -298,7 +307,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
             lp.x = prefs.bubbleX.takeIf { it >= 0 } ?: (screenWidth() - size - dp(6))
             lp.y = bubbleY(size)
             wm.addView(b, lp)
-            b.post { calibrate(b, lp) { bubbleY(size) } }
+            b.post { calibrate(b, lp) }
         } else if (imeMoved) {
             lp.y = bubbleY(size)
             runCatching { wm.updateViewLayout(b, lp) }
@@ -312,15 +321,17 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     }
 
     /** 실제로 그려진 위치를 재서 y 보정값을 구한다 (기기마다 기준점이 달라서). */
-    private fun calibrate(v: View, lp: WindowManager.LayoutParams, y: () -> Int) {
-        if (calibrated || !v.isAttachedToWindow) return
+    private fun calibrate(v: View, lp: WindowManager.LayoutParams, tries: Int = 3) {
+        if (!v.isAttachedToWindow) return
+        // 아직 안 그려졌으면 조금 뒤에 (그리기 전에 재면 엉뚱한 값이 나옴)
+        if (!v.isLaidOut) { if (tries > 0) v.postDelayed({ calibrate(v, lp, tries - 1) }, 50); return }
         val loc = IntArray(2)
         v.getLocationOnScreen(loc)
         val off = loc[1] - lp.y
-        calibrated = true
-        if (off != 0 && abs(off) < dp(200)) {
+        // 새로 띄울 때마다 다시 잰다 (접었다 펴면 화면이 바뀌어 기준점이 달라질 수 있음)
+        if (off != yOffset && abs(off) < dp(200)) {
+            lp.y = (lp.y + yOffset - off).coerceAtLeast(0)
             yOffset = off
-            lp.y = y()
             runCatching { wm.updateViewLayout(v, lp) }
         }
     }
@@ -333,7 +344,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     // ================= 삼성 키보드 아이콘처럼 (도구 줄 빈자리에 쏙) =================
 
     /** 도구 줄: 아이콘들의 가운데 높이, 크기, 각 아이콘 자리 */
-    private data class Toolbar(val centerY: Int, val size: Int, val buttons: List<Rect>, val imeWidth: Int)
+    private data class Toolbar(val centerY: Int, val size: Int, val buttons: List<Rect>, val imeWidth: Int, val imeTop: Int) {
+        /** 키보드 위쪽 끝에서 도구 줄 가운데까지 (키보드가 위아래로 옮겨도 그대로) */
+        val dy get() = centerY - imeTop
+    }
 
     /** 키보드 창 안을 읽어서 맨 윗줄 아이콘(이모티콘·번역·설정…)들의 자리를 찾는다. */
     private fun findToolbar(ime: AccessibilityWindowInfo, imeRect: Rect): Toolbar? {
@@ -367,11 +381,15 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         val buttons = row.sortedBy { it.width() * it.height() } // 겹치면 작은 것(실제 아이콘)을 남김
             .distinctBy { it.centerX() / dp(12) }.sortedBy { it.left }
         val size = buttons.map { minOf(it.width(), it.height()) }.sorted()[buttons.size / 2]
+        val centerY = buttons.map { it.centerY() }.sorted()[buttons.size / 2]
+        // 키보드가 움직이는 중에 읽혀서 키보드 밖 자리가 나오면 버림
+        if (centerY - imeRect.top !in 0..dp(64)) return null
         return Toolbar(
-            centerY = buttons.map { it.centerY() }.sorted()[buttons.size / 2],
+            centerY = centerY,
             size = size.coerceIn(dp(32), dp(52)),
             buttons = buttons,
             imeWidth = imeRect.width(),
+            imeTop = imeRect.top,
         )
     }
 
@@ -410,7 +428,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
                 val found = runCatching { findToolbar(ime, rect) }.getOrNull()
                 handler.post {
                     scanningToolbar = false
-                    if (found != null) toolbar = found
+                    if (found != null) {
+                        toolbar = found
+                        prefs.setToolbarGeo(found.imeWidth, found.dy, found.size)
+                    }
                     toolbarNote = found?.let { "도구줄 아이콘 ${it.buttons.size}개" } ?: "도구줄 못 찾음"
                     if (found != null && imeTop >= 0) runCatching { refresh() }
                 }
@@ -425,7 +446,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private fun showIcon(ime: AccessibilityWindowInfo, imeRect: Rect) {
         val tb = scanToolbar(ime, imeRect)
         val size = tb?.size ?: dp(40)
-        val centerY = tb?.centerY ?: (imeRect.top + dp(26))
+        val centerY = imeRect.top + (tb?.dy ?: dp(26))
         val x = iconX(tb, imeRect, size).coerceIn(0, (screenWidth() - size).coerceAtLeast(0))
         val y = (centerY - size / 2 - yOffset).coerceAtLeast(0)
 
@@ -453,9 +474,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         attachIconDrag(v, p, imeRect)
         icon = v; iconLp = p; iconSize = size
         wm.addView(v, p)
-        v.post {
-            calibrate(v, p) { (centerY - size / 2 - yOffset).coerceAtLeast(0) }
-        }
+        v.post { calibrate(v, p) }
         if (strip != null) v.visibility = View.GONE
     }
 
@@ -558,24 +577,39 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
 
     @SuppressLint("ClickableViewAccessibility")
     private fun showLine(ime: AccessibilityWindowInfo, imeRect: Rect) {
+        // 키보드가 올라오거나 내려가는 중(움직이는 중)이면 따라다니지 않고 잠깐 숨김 → 멈추면 그 자리에 고정
+        val still = android.os.SystemClock.uptimeMillis() - seenAt
+        if (imeRect != seenRect || still < SETTLE_MS) {
+            if (linePlacedFor != imeRect) line?.visibility = View.INVISIBLE
+            settleWait = (SETTLE_MS - still).coerceIn(30L, SETTLE_MS)
+            if (!checkPending) { checkPending = true; handler.removeCallbacks(check); handler.postDelayed(check, settleWait) }
+            return
+        }
         val tb = scanToolbar(ime, imeRect)
-        // 삼성 도구 줄 높이에 맞춰서 그 줄을 덮는다 (채팅 입력칸은 안 가림)
-        val h = (tb?.let { it.size + dp(10) } ?: dp(46)).coerceIn(dp(40), dp(56))
-        val top = ((tb?.centerY ?: (imeRect.top + h / 2 + dp(2))) - h / 2).coerceAtLeast(imeRect.top)
+        // 삼성 도구 줄 자리에 맞춰서 그 줄을 덮는다 (채팅 입력칸은 안 가림).
+        // 키보드 위쪽 끝 기준으로 재고, 지난번에 찾은 자리를 기억해 둬서 열 때마다 같은 자리에 뜸
+        val geo = tb?.let { it.dy to it.size } ?: prefs.toolbarGeo(imeRect.width())
+        val h = (geo?.let { it.second + dp(10) } ?: dp(46)).coerceIn(dp(40), dp(56))
+        val top = (imeRect.top + (geo?.first ?: (h / 2 + dp(2))) - h / 2).coerceAtLeast(imeRect.top)
         val x = imeRect.left
         val w = imeRect.width()
         val y = (top - yOffset).coerceAtLeast(0)
 
         val existing = line
         val lp = lineLp
-        if (existing != null && lp != null) {
-            if (lp.x != x || lp.y != y || lp.width != w || lp.height != h) {
-                lp.x = x; lp.y = y; lp.width = w; lp.height = h
+        if (existing != null && lp != null && abs(lp.height - h) <= dp(3)) {
+            // 몇 px 차이는 무시 (도구 줄을 다시 읽을 때마다 살짝씩 들썩이지 않게)
+            if (lp.x != x || lp.width != w || abs(lp.y - y) > dp(3)) {
+                lp.x = x; lp.y = y; lp.width = w
                 runCatching { wm.updateViewLayout(existing, lp) }
             }
+            linePlacedFor = Rect(imeRect)
+            existing.visibility = View.VISIBLE
             renderLine()
             return
         }
+        // 높이가 바뀌면 버튼 크기도 맞춰야 해서 새로 만듦 (처음 한 번 정도만)
+        if (existing != null) removeLine()
         val c = this
         val row = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -622,10 +656,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
             this.y = y
         }
         line = row; lineText = t; lineAction = action; linePolish = pc; lineLp = p
-        lineChipScroll = chipScroll; lineChips = chips
+        lineChipScroll = chipScroll; lineChips = chips; linePlacedFor = Rect(imeRect)
         renderLine()
         wm.addView(row, p)
-        row.post { calibrate(row, p) { (top - yOffset).coerceAtLeast(0) } }
+        row.post { calibrate(row, p) }
     }
 
     private fun onLineTap() {
@@ -717,7 +751,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         lastLineKey = ""
         line?.let { runCatching { wm.removeViewImmediate(it) } }
         line = null; lineText = null; lineAction = null; linePolish = null; lineLp = null
-        lineChipScroll = null; lineChips = null
+        lineChipScroll = null; lineChips = null; linePlacedFor = null
     }
 
     // ================= 늘 보이는 버튼 줄 (키보드 맨 윗줄 오른쪽에 겹쳐서) =================
@@ -782,7 +816,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         }
         bar = row; barLp = lp; barPolish = pc
         wm.addView(row, lp)
-        row.post { calibrate(row, lp) { barY() } }
+        row.post { calibrate(row, lp) }
         if (strip != null) row.visibility = View.GONE
     }
 
@@ -1084,5 +1118,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
 
     companion object {
         private const val TAG = "Matchum"
+        /** 키보드 자리가 이만큼 그대로면 멈춘 걸로 봄 */
+        private const val SETTLE_MS = 120L
     }
 }

@@ -125,6 +125,15 @@ class Prefs(context: Context) {
         get() = sp.getInt("bubble_dy", -1)
         set(v) = sp.edit().putInt("bubble_dy", v).apply()
 
+    /** 삼성 도구 줄 자리 (키보드 너비마다: 키보드 위쪽에서 가운데까지 거리, 아이콘 크기). 다음에 키보드를 열면 바로 그 자리에 */
+    fun toolbarGeo(imeWidth: Int): Pair<Int, Int>? =
+        sp.getString("tb_geo_$imeWidth", null)?.split(',')?.takeIf { it.size == 2 }
+            ?.let { p -> p[0].toIntOrNull()?.let { a -> p[1].toIntOrNull()?.let { b -> a to b } } }
+
+    fun setToolbarGeo(imeWidth: Int, dy: Int, size: Int) {
+        if (toolbarGeo(imeWidth) != (dy to size)) sp.edit().putString("tb_geo_$imeWidth", "$dy,$size").apply()
+    }
+
     companion object {
         const val STYLE_LINE = "line"
         const val STYLE_ICON = "icon"
