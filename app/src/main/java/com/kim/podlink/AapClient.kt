@@ -51,6 +51,21 @@ object AapClient {
         }.start()
     }
 
+    /**
+     * 에어팟 자체의 '자동 귀 감지' 켜기/끄기 (실험).
+     * 켜면 귀에 낀 쪽으로만 소리가 나오고, 뺀 쪽은 소리가 멈춘다. 아이폰이 연결될 때 보내는 설정과 같은 명령.
+     */
+    fun setEarDetection(enabled: Boolean) {
+        val s = socket ?: return
+        Thread {
+            try {
+                s.outputStream.write(byteArrayOf(0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0A, if (enabled) 0x01 else 0x02, 0x00, 0x00, 0x00))
+                s.outputStream.flush()
+            } catch (_: Exception) {
+            }
+        }.start()
+    }
+
     private val _status = MutableStateFlow("아직 시도 안 함")
     /** 진단용 상태 문구 */
     val status: StateFlow<String> = _status
@@ -179,6 +194,12 @@ object AapClient {
         SystemClock.sleep(150)
         out.write(REQUEST_NOTIFICATIONS)
         out.flush()
+        // 연결될 때마다 설정해 둔 귀 감지 상태를 에어팟에 알려준다
+        if (EarDetection.enabled(context)) {
+            SystemClock.sleep(150)
+            out.write(byteArrayOf(0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0A, 0x01, 0x00, 0x00, 0x00))
+            out.flush()
+        }
 
         val input = s.inputStream
         val buf = ByteArray(2048)

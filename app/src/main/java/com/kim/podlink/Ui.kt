@@ -448,13 +448,14 @@ private fun SettingsCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("자동 귀 감지", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text("아이폰처럼 귀에서 빼면 멈추고, 다시 끼면 이어서 재생 (직접 연결됐을 때 작동)", color = TextSub, fontSize = 13.sp)
+                        Text("아이폰처럼 낀 쪽으로만 소리가 나오고, 빼면 멈췄다가 다시 끼면 이어서 재생 (직접 연결됐을 때 작동 · 실험)", color = TextSub, fontSize = 13.sp)
                     }
                     Switch(
                         checked = ear,
                         onCheckedChange = {
                             ear = it
                             prefs.edit().putBoolean(EarDetection.KEY_ENABLED, it).apply()
+                            AapClient.setEarDetection(it)
                         },
                         colors = SwitchDefaults.colors(checkedTrackColor = Green),
                     )
