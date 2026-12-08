@@ -776,7 +776,8 @@ private fun SwitchCard(onOpenBluetoothSettings: () -> Unit) {
             Text("에어팟 가져오기", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
             Text(
-                "아이패드 등 다른 기기에서 쓰던 에어팟을 갤럭시로 데려와요. 케이스를 열고 휴대폰 가까이에서 눌러 주세요. (실험)",
+                "아이패드 등 다른 기기에서 쓰던 에어팟을 갤럭시로 데려와요. 케이스를 열고 휴대폰 가까이에서 눌러 주세요. (실험)\n" +
+                    "홈 화면에 '에어팟 가져오기' 위젯을 추가하면 가까운 에어팟을 한 번에 가져와요.",
                 color = TextSub, fontSize = 13.sp, lineHeight = 18.sp,
             )
             Spacer(Modifier.height(8.dp))
@@ -798,6 +799,17 @@ private fun SwitchCard(onOpenBluetoothSettings: () -> Unit) {
                             Text(if (busy == p.address) "가져오는 중…" else "갤럭시로", color = Color.White)
                         }
                     }
+                }
+            }
+            if (pods.count { !it.connected } >= 2) {
+                Spacer(Modifier.height(4.dp))
+                Button(
+                    onClick = { PodSwitcher.pullNearest(context) },
+                    enabled = busy == null,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Blue),
+                ) {
+                    Text(if (busy == "nearest") "가까운 에어팟 찾는 중…" else "가까운 에어팟 자동으로 가져오기", color = Color.White)
                 }
             }
             result?.let {

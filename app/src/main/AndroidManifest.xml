@@ -50,6 +50,18 @@
                 android:resource="@xml/pod_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".PullWidget"
+            android:exported="false"
+            android:label="에어팟 가져오기">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pull_widget_info" />
+        </receiver>
+
         <service
             android:name=".PodService"
             android:exported="false"

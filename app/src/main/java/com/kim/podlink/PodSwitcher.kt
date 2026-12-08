@@ -48,73 +48,215 @@ object PodSwitcher {
         emptyList()
     }
 
-    fun pull(context: Context, address: String) {
+    /** 특정 에어팟 가져오기 (앱 화면의 버튼) */
+    fun pull(context: Context, address: String, onDone: (() -> Unit)? = null) =
+        startWork(context, address, onDone) { app, adapter -> pullOne(app, adapter, address) }
+
+    /** 위젯: 등록된 에어팟 중 가까운 것을 골라 가져오기 */
+    fun pullNearest(context: Context, onDone: (() -> Unit)? = null) =
+        startWork(context, "nearest", onDone) { app, adapter -> doPullNearest(app, adapter) }
+
+    private fun startWork(context: Context, tag: String, onDone: (() -> Unit)?, work: (Context, BluetoothAdapter) -> String) {
         if (_busy.value != null) return
-        _busy.value = address
-        _result.value = "가져오는 중… 케이스를 열고 휴대폰 가까이 두세요"
         val app = context.applicationContext
+        _busy.value = tag
+        setResult(app, "찾는 중… 케이스를 열고 휴대폰 가까이 두세요")
         Thread({
-            _result.value = try {
-                doPull(app, address)
+            val msg = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    try {
+                        HiddenApiBypass.addHiddenApiExemptions("Landroid/bluetooth/")
+                    } catch (_: Throwable) {
+                    }
+                }
+                val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter
+                when {
+                    adapter == null -> "이 휴대폰은 블루투스를 쓸 수 없어요."
+                    !adapter.isEnabled -> "블루투스가 꺼져 있어요."
+                    else -> work(app, adapter)
+                }
             } catch (t: Throwable) {
                 "실패했어요 (${t.javaClass.simpleName}). 블루투스 설정에서 에어팟을 눌러 주세요."
-            } finally {
-                _busy.value = null
             }
+            _busy.value = null
+            setResult(app, msg)
+            onDone?.invoke()
         }, "pod-switch").start()
     }
 
+    private fun setResult(context: Context, msg: String) {
+        _result.value = msg
+        PullWidgetUpdater.render(context, msg, _busy.value != null)
+    }
+
     @SuppressLint("MissingPermission")
-    private fun doPull(context: Context, address: String): String {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                HiddenApiBypass.addHiddenApiExemptions("Landroid/bluetooth/")
-            } catch (_: Throwable) {
-            }
-        }
-        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
-            ?: return "이 휴대폰은 블루투스를 쓸 수 없어요."
-        if (!adapter.isEnabled) return "블루투스가 꺼져 있어요."
+    private fun pullOne(context: Context, adapter: BluetoothAdapter, address: String): String {
         val device = adapter.getRemoteDevice(address)
         val name = device.name ?: "에어팟"
         if (audioConnected(context, device)) return "'$name'은(는) 이미 갤럭시에 연결돼 있어요."
-
-        val tried = mutableListOf<String>()
-        fun done(how: String): String {
-            AapClient.preferredAddress = address
-            AapClient.kick()
-            return "✅ '$name'을(를) 갤럭시로 가져왔어요 ($how)"
-        }
-
-        // 1) 숨은 연결 함수
         val proxies = proxies(context, adapter)
         try {
-            for ((label, p) in proxies) tried += "$label:" + call(p, "connect", device)
-            if (waitAudio(context, device, 5_000)) {
-                // 다른 에어팟이 아직 붙어 있어도 이 에어팟으로 소리가 나오게
-                proxies.firstOrNull { it.first == "A2DP" }?.let { call(it.second, "setActiveDevice", device) }
-                return done("연결 함수")
-            }
+            val (how, tried) = tryPull(context, proxies, device)
+            if (how != null) return done(context, device, how)
+            return "갤럭시가 앱의 연결을 막았어요. 아래 '블루투스 설정'에서 '$name'을(를) 눌러 주세요.\n(시도: ${tried.joinToString(" ")})"
+        } finally {
+            closeProxies(adapter, proxies)
+        }
+    }
 
-            // 2) BluetoothDevice.connect()
-            tried += "dev:" + call(device, "connect", null)
-            if (waitAudio(context, device, 5_000)) return done("기기 연결")
+    @SuppressLint("MissingPermission")
+    private fun doPullNearest(context: Context, adapter: BluetoothAdapter): String {
+        val all = list(context)
+        if (all.isEmpty()) return "갤럭시에 등록된 에어팟이 없어요."
+        val candidates = all.filter { !it.connected }
+        if (candidates.isEmpty()) return "'${all.first().name}'이(가) 이미 연결돼 있어요."
 
-            // 3) 직접 접속으로 에어팟 깨우기
-            tried += "aap:" + poke(context, device)
-            if (audioConnected(context, device)) {
-                proxies.firstOrNull { it.first == "A2DP" }?.let { call(it.second, "setActiveDevice", device) }
-                return done("직접 접속")
+        // 주변 에어팟 신호를 잠깐 모은다 (이 동안은 빠른 스캔)
+        val start = SystemClock.elapsedRealtime()
+        while (SystemClock.elapsedRealtime() - start < 3_000 && recentAdverts().isEmpty()) SystemClock.sleep(200)
+        if (recentAdverts().isNotEmpty()) SystemClock.sleep(1_000)
+
+        val ordered = rank(context, candidates)
+        val proxies = proxies(context, adapter)
+        val tried = mutableListOf<String>()
+        try {
+            for (p in ordered) {
+                setResult(context, "'${p.name}' 연결 시도 중…")
+                val device = adapter.getRemoteDevice(p.address)
+                val (how, t) = tryPull(context, proxies, device)
+                if (how != null) return done(context, device, how)
+                tried += "${p.name.takeLast(10)}[${t.joinToString(" ")}]"
             }
         } finally {
-            for ((label, p) in proxies) {
-                try {
-                    adapter.closeProfileProxy(if (label == "A2DP") BluetoothProfile.A2DP else BluetoothProfile.HEADSET, p)
-                } catch (_: Throwable) {
-                }
+            closeProxies(adapter, proxies)
+        }
+        return "가까운 에어팟을 못 가져왔어요. 케이스를 열고 다시 눌러 보거나 블루투스 설정에서 눌러 주세요.\n(시도: ${tried.joinToString(" ")})"
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun done(context: Context, device: BluetoothDevice, how: String): String {
+        AapClient.preferredAddress = device.address
+        AapClient.kick()
+        markUsed(context, device.address)
+        return "✅ '${device.name ?: "에어팟"}'을(를) 갤럭시로 가져왔어요 ($how)"
+    }
+
+    /**
+     * 한 에어팟을 여러 방법으로 연결 시도. 성공하면 (방법, 기록), 실패하면 (null, 기록).
+     * 막힌 방법은 기다리지 않고 바로 다음으로 넘어간다.
+     */
+    private fun tryPull(context: Context, proxies: List<Pair<String, BluetoothProfile>>, device: BluetoothDevice): Pair<String?, List<String>> {
+        val tried = mutableListOf<String>()
+        val a2dp = proxies.firstOrNull { it.first == "A2DP" }?.second
+        // 1) 숨은 연결 함수
+        var anyOk = false
+        for ((label, p) in proxies) {
+            val r = call(p, "connect", device)
+            tried += "$label:$r"
+            if (r == "ok") anyOk = true
+        }
+        if (anyOk && waitAudio(context, device, 6_000)) {
+            // 다른 에어팟이 아직 붙어 있어도 이 에어팟으로 소리가 나오게
+            a2dp?.let { call(it, "setActiveDevice", device) }
+            return "연결 함수" to tried
+        }
+        // 2) BluetoothDevice.connect()
+        val r = call(device, "connect", null)
+        tried += "dev:$r"
+        if (r == "ok" && waitAudio(context, device, 6_000)) return "기기 연결" to tried
+        // 3) 직접 접속으로 에어팟 깨우기 (멀리 있거나 케이스가 닫혀 있으면 몇 초 안에 실패)
+        tried += "aap:" + poke(context, device)
+        if (audioConnected(context, device)) {
+            a2dp?.let { call(it, "setActiveDevice", device) }
+            return "직접 접속" to tried
+        }
+        return null to tried
+    }
+
+    private fun closeProxies(adapter: BluetoothAdapter, proxies: List<Pair<String, BluetoothProfile>>) {
+        for ((label, p) in proxies) {
+            try {
+                adapter.closeProfileProxy(if (label == "A2DP") BluetoothProfile.A2DP else BluetoothProfile.HEADSET, p)
+            } catch (_: Throwable) {
             }
         }
-        return "갤럭시가 앱의 연결을 막았어요. 아래 '블루투스 설정'에서 '$name'을(를) 눌러 주세요.\n(시도: ${tried.joinToString(" ")})"
+    }
+
+    // ---- 가까운 에어팟 고르기 ----
+
+    private data class Advert(val address: String, val rssi: Int, val model: Int, val at: Long)
+    private val adverts = HashMap<String, Advert>()
+
+    /** 서비스가 받은 주변 에어팟 신호 (주소는 계속 바뀌는 임시 주소) */
+    fun onAdvert(address: String, rssi: Int, model: Int, now: Long) {
+        synchronized(adverts) {
+            val prev = adverts[address]
+            if (prev == null || now - prev.at > 2_000 || rssi > prev.rssi) adverts[address] = Advert(address, rssi, model, now)
+            adverts.values.removeAll { now - it.at > 30_000 }
+        }
+    }
+
+    private fun recentAdverts(): List<Advert> {
+        val now = SystemClock.elapsedRealtime()
+        return synchronized(adverts) { adverts.values.filter { now - it.at < 20_000 } }
+    }
+
+    private fun category(name: String): String {
+        val n = name.lowercase()
+        return when {
+            "max" in n -> "max"
+            "pro" in n -> "pro"
+            "beats" in n -> "beats"
+            else -> "basic"
+        }
+    }
+
+    /**
+     * 가까운 순서로 정렬.
+     *  1) 에어팟에게 받아둔 키로 신호 주인을 확실히 알면 → 그 신호 세기
+     *  2) 두 에어팟 종류가 다르면(예: 에어팟 4 / 에어팟 프로) → 종류가 같은 신호의 세기
+     *  3) 그래도 모르면 → 최근에 쓴 순서
+     */
+    private fun rank(context: Context, candidates: List<Pods>): List<Pods> {
+        val ads = recentAdverts()
+        val distinctCategories = candidates.map { category(it.name) }.toSet().size == candidates.size
+        fun score(p: Pods): Int? {
+            val keys = keys(context, p.address)
+            if (keys.isNotEmpty()) {
+                ads.filter { a -> keys.any { Rpa.matches(a.address, it) } }.maxOfOrNull { it.rssi }?.let { return it + 1000 }
+            }
+            if (distinctCategories) {
+                val cat = category(p.name)
+                return ads.filter { category(ProximityParser.modelName(it.model)) == cat }.maxOfOrNull { it.rssi }
+            }
+            return null
+        }
+        val used = context.getSharedPreferences(PREFS_USED, Context.MODE_PRIVATE)
+        return candidates.sortedWith(
+            compareByDescending<Pods> { score(it) ?: Int.MIN_VALUE }
+                .thenByDescending { used.getLong(it.address, 0) },
+        )
+    }
+
+    private const val PREFS_KEYS = "pod_keys"
+    private const val PREFS_USED = "pods_used"
+
+    fun hasKeys(context: Context, address: String) = keys(context, address).isNotEmpty()
+
+    fun saveKeys(context: Context, address: String, keys: List<ByteArray>) {
+        val text = keys.joinToString(",") { k -> k.joinToString("") { "%02X".format(it) } }
+        context.getSharedPreferences(PREFS_KEYS, Context.MODE_PRIVATE).edit().putString(address.uppercase(), text).apply()
+    }
+
+    private fun keys(context: Context, address: String): List<ByteArray> =
+        context.getSharedPreferences(PREFS_KEYS, Context.MODE_PRIVATE).getString(address.uppercase(), null)
+            ?.split(",")?.filter { it.length == 32 }
+            ?.map { h -> h.chunked(2).map { it.toInt(16).toByte() }.toByteArray() }
+            .orEmpty()
+
+    /** 갤럭시에 연결된 시각 기록 (둘 다 가까울 때 최근에 쓴 것을 먼저) */
+    fun markUsed(context: Context, address: String) {
+        context.getSharedPreferences(PREFS_USED, Context.MODE_PRIVATE).edit().putLong(address, System.currentTimeMillis()).apply()
     }
 
     /** A2DP·통화 프로필 연결 객체 가져오기 (최대 3초 기다림) */

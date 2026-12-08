@@ -25,6 +25,10 @@ object AapClient {
     internal val HANDSHAKE = hex("00 00 04 00 01 00 02 00 00 00 00 00 00 00 00 00")
     private val SET_FEATURES = hex("04 00 04 00 4d 00 ff 00 00 00 00 00 00 00")
     private val REQUEST_NOTIFICATIONS = hex("04 00 04 00 0f 00 ff ff ff ff")
+    /** 에어팟의 주소 확인용 키(IRK) 요청 → 나중에 두 에어팟 중 어느 것이 가까운지 구분할 때 쓴다 */
+    private val REQUEST_KEYS = hex("04 00 04 00 30 00 05 00")
+
+    @Volatile private var currentAddress: String? = null
 
     /** 직접 연결이 살아 있는지 (배터리를 아직 못 받았어도) */
     private val _linked = MutableStateFlow(false)
@@ -180,6 +184,7 @@ object AapClient {
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
             ?: throw IllegalStateException("블루투스 없음")
         val device = adapter.getRemoteDevice(address)
+        currentAddress = address
         _status.value = "접속 중…"
         val s = createSocket(device)
         socket = s
@@ -200,6 +205,11 @@ object AapClient {
             out.write(byteArrayOf(0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0A, 0x01, 0x00, 0x00, 0x00))
             out.flush()
         }
+        if (!PodSwitcher.hasKeys(context, address)) {
+            SystemClock.sleep(150)
+            out.write(REQUEST_KEYS)
+            out.flush()
+        }
 
         val input = s.inputStream
         val buf = ByteArray(2048)
@@ -217,6 +227,22 @@ object AapClient {
         if (p.size >= 8 && p.u(0) == 0x04 && p.u(1) == 0x00 && p.u(2) == 0x04 && p.u(3) == 0x00 && p.u(4) == 0x06 && p.u(5) == 0x00) {
             _ear.value = p.u(6) to p.u(7)
             appContext?.let { EarDetection.onEarState(it, p.u(6), p.u(7)) }
+            return
+        }
+        // 주소 확인용 키: 04 00 04 00 31 00 [개수] ([종류] 00 [길이] 00 [키...])...
+        if (p.size >= 7 && p.u(0) == 0x04 && p.u(2) == 0x04 && p.u(4) == 0x31 && p.u(5) == 0x00) {
+            val keys = mutableListOf<ByteArray>()
+            var i = 7
+            repeat(p.u(6)) {
+                if (i + 4 > p.size) return@repeat
+                val len = p.u(i + 2)
+                if (i + 4 + len > p.size) return@repeat
+                if (len == 16) keys += p.copyOfRange(i + 4, i + 4 + len)
+                i += 4 + len
+            }
+            val addr = currentAddress
+            val ctx = appContext
+            if (keys.isNotEmpty() && addr != null && ctx != null) PodSwitcher.saveKeys(ctx, addr, keys)
             return
         }
         // 소음 제어 모드 알림: 04 00 04 00 09 00 0D [모드] ...

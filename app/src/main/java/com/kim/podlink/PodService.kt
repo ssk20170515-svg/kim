@@ -27,6 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -38,6 +40,7 @@ class PodService : Service() {
         private const val CHANNEL_ID = "battery"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "com.kim.podlink.STOP"
+        const val ACTION_PULL_NEAREST = "com.kim.podlink.PULL_NEAREST"
         private const val ALERT_CHANNEL_ID = "left_behind"
         private const val ALERT_ID = 2
         private const val SEEN_INTERVAL_MS = 3 * 60_000L
@@ -66,7 +69,10 @@ class PodService : Service() {
             pods.forEach { connectedPods.add(it.id) }
             // 에어팟에 직접 접속해서 정확한 배터리 받기 (실험)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                pods.first().address.takeIf { it.isNotBlank() }?.let { AapClient.preferredAddress = it }
+                pods.first().address.takeIf { it.isNotBlank() }?.let {
+                    AapClient.preferredAddress = it
+                    PodSwitcher.markUsed(this@PodService, it)
+                }
                 AapClient.kick()
             }
             getSystemService(NotificationManager::class.java)?.cancel(ALERT_ID)
@@ -109,7 +115,11 @@ class PodService : Service() {
         scanner = BleScanner(
             this,
             // 주변 신호는 배터리에는 쓰지 않고(다른 사람 에어팟일 수 있음) '가까이 찾기' 신호 세기에만 쓴다
-            onStatus = { _, status -> PodRepository.onNear(status.rssi, status.timestampMs) },
+            onStatus = { address, status ->
+                PodRepository.onNear(status.rssi, status.timestampMs)
+                // 위젯의 '가까운 에어팟 가져오기'가 어느 에어팟이 가까운지 고를 때 쓴다
+                PodSwitcher.onAdvert(address, status.rssi, status.modelId, status.timestampMs)
+            },
             onFailed = { msg -> PodRepository.setScanning(false, msg) },
         )
         ContextCompat.registerReceiver(
@@ -119,10 +129,13 @@ class PodService : Service() {
         )
         // 화면이 보일 때는 빠르게, 아니면 배터리 아끼게 스캔
         scope.launch {
-            PodRepository.uiVisible.collect { visible ->
-                fast = visible
-                restartScan()
-            }
+            // 에어팟을 가져오는 중에도 빠르게 (가까운 에어팟을 고르려고)
+            combine(PodRepository.uiVisible, PodSwitcher.busy) { visible, busy -> visible || busy != null }
+                .distinctUntilChanged()
+                .collect { f ->
+                    fast = f
+                    restartScan()
+                }
         }
         // 1초마다 오래된 신호 정리 + 알림 갱신
         scope.launch {
@@ -152,12 +165,20 @@ class PodService : Service() {
         } catch (e: Exception) {
             // 권한이 없으면 포그라운드 서비스를 시작할 수 없다
             PodRepository.setScanning(false, "권한이 필요해요")
+            if (intent?.action == ACTION_PULL_NEAREST) PullWidgetUpdater.render(this, "앱을 열어 권한을 허용해 주세요", false)
             stopSelf()
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_STOP) {
             stopSelf()
             return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_PULL_NEAREST) {
+            PodSwitcher.pullNearest(this) {
+                // '백그라운드 실행'을 꺼 두었으면 다 끝난 뒤 서비스도 끈다
+                val keep = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("keep_running", true)
+                if (!keep && !PodRepository.uiVisible.value) Handler(Looper.getMainLooper()).post { stopSelf() }
+            }
         }
         return START_STICKY
     }
