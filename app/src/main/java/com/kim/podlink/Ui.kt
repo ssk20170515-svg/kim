@@ -465,6 +465,20 @@ private fun SettingsCard(
                         colors = SwitchDefaults.colors(checkedTrackColor = Green),
                     )
                 }
+                if (ear) {
+                    val linked by AapClient.linked.collectAsState()
+                    val earState by AapClient.ear.collectAsState()
+                    val last by EarDetection.lastAction.collectAsState()
+                    fun t(v: Int) = when (v) { 0 -> "귀"; 1 -> "밖"; 2 -> "케이스"; else -> "?" }
+                    val (msg, color) = when {
+                        !linked -> "⚠ 지금은 에어팟과 직접 연결이 안 돼서 작동하지 않아요. 에어팟을 갤럭시에 연결한 채로 앱을 열어 두면 다시 시도해요." to Orange
+                        earState == null -> "직접 연결됨 · 착용 정보를 기다리는 중… (에어팟을 한 번 뺐다 껴 보세요)" to Orange
+                        else -> "✅ 작동 중 · 지금 착용: ${t(earState!!.first)} / ${t(earState!!.second)}" to Green
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(msg, color = color, fontSize = 13.sp, lineHeight = 18.sp)
+                    last?.let { Text("마지막 동작: $it", color = TextSub, fontSize = 12.sp) }
+                }
             }
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

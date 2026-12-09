@@ -1,15 +1,26 @@
 package com.kim.podlink
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.SystemClock
 import android.view.KeyEvent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 아이폰 같은 자동 귀 감지:
  *  - 귀에서 빼면 음악 일시정지
  *  - 다시 끼면 이어서 재생
  * 에어팟에 직접 연결(AapClient)됐을 때 에어팟이 보내는 착용 상태로 동작한다.
+ *
+ * 멈추는 방법은 두 가지를 같이 쓴다.
+ *  1) 미디어 '일시정지' 버튼 신호
+ *  2) 오디오 포커스 잠깐 가져오기 (전화가 올 때처럼 → 대부분의 음악·영상 앱이 스스로 멈춘다)
  */
 object EarDetection {
     const val KEY_ENABLED = "auto_ear_detection"
@@ -20,9 +31,14 @@ object EarDetection {
     private var lastInEar = -1
     private var pausedByUs = false
     private var countAtPause = 0
+    private var focus: AudioFocusRequest? = null
 
     /** 서비스가 1초마다 기록: 최근에 음악이 재생 중이었는지 (에어팟이 스스로 먼저 멈추는 경우 대비) */
     @Volatile var lastMusicActiveAt = 0L
+
+    /** 화면 표시용: 마지막으로 한 동작 */
+    private val _lastAction = MutableStateFlow<String?>(null)
+    val lastAction: StateFlow<String?> = _lastAction
 
     fun enabled(context: Context) =
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
@@ -41,24 +57,71 @@ object EarDetection {
             inEar < prev -> {
                 val wasPlaying = am.isMusicActive || now - lastMusicActiveAt < 3_000
                 if (wasPlaying) {
-                    if (am.isMusicActive) sendKey(am, KeyEvent.KEYCODE_MEDIA_PAUSE)
+                    sendKey(am, KeyEvent.KEYCODE_MEDIA_PAUSE)
+                    holdFocus(am)
                     if (!pausedByUs) countAtPause = prev
                     pausedByUs = true
+                    log(if (inEar == 0) "양쪽 다 빼서 멈춤" else "한쪽 빼서 멈춤")
+                } else {
+                    log("뺐음 (재생 중이 아니라서 그대로)")
                 }
             }
             // 다시 꼈음 → 뺐던 만큼 다시 끼면 재생
             inEar > prev && pausedByUs && inEar >= countAtPause -> {
+                releaseFocus(am)
                 sendKey(am, KeyEvent.KEYCODE_MEDIA_PLAY)
                 pausedByUs = false
+                log("다시 껴서 재생")
             }
         }
         // 둘 다 케이스에 넣었으면 다시 재생하지 않음
-        if (primary == 2 && secondary == 2) pausedByUs = false
+        if (primary == 2 && secondary == 2 && pausedByUs) {
+            pausedByUs = false
+            releaseFocus(am)
+            log("케이스에 넣어서 멈춘 채로 둠")
+        }
     }
 
     fun reset() {
         lastInEar = -1
         pausedByUs = false
+    }
+
+    private fun log(text: String) {
+        _lastAction.value = SimpleDateFormat("a h:mm:ss", Locale.KOREA).format(Date()) + " " + text
+    }
+
+    /** 오디오 포커스를 잠깐 가져와서 음악 앱이 스스로 멈추게 한다 */
+    private fun holdFocus(am: AudioManager) {
+        if (focus != null) return
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+            )
+            .setOnAudioFocusChangeListener { change ->
+                // 사용자가 직접 다른 걸 틀면 포커스를 뺏긴다 → 우리가 멈춘 게 아니게 됨
+                if (change == AudioManager.AUDIOFOCUS_LOSS) synchronized(this) {
+                    focus = null
+                    pausedByUs = false
+                }
+            }
+            .build()
+        try {
+            if (am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focus = req
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseFocus(am: AudioManager) {
+        val req = focus ?: return
+        focus = null
+        try {
+            am.abandonAudioFocusRequest(req)
+        } catch (_: Exception) {
+        }
     }
 
     private fun sendKey(am: AudioManager, code: Int) {
