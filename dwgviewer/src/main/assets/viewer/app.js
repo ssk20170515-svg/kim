@@ -1,4 +1,7 @@
 // DWG 뷰어 화면: 캔버스 렌더링, 터치 확대/이동, 레이어, 배치 탭, 거리 재기
+// 일반 스크립트로 불러온다 (모듈 스크립트는 WebView 의 MIME 형식 검사에 걸릴 수 있음)
+(() => {
+'use strict';
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -764,3 +767,4 @@ if (native) {
 } else {
   $('startHint').textContent = 'DWG·DXF 파일을 이 창에 끌어다 놓아도 됩니다';
 }
+})();
