@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "PodLink"
 include(":app")
+include(":dwgviewer")

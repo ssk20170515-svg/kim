@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- 도면(평면도) 모양: 바깥 벽 -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3.2" android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M32,30h44v38h-44z"/>
+    <!-- 안쪽 벽 -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.4" android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M54,30v14M54,54v14M32,49h12"/>
+    <!-- 문 열림 원호 -->
+    <path android:strokeColor="#9EC2FF" android:strokeWidth="2" android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M54,44a10,10 0,0 1,10 10M54,54h10"/>
+    <!-- 치수선 -->
+    <path android:strokeColor="#9EC2FF" android:strokeWidth="1.8" android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M32,76h44M32,73v6M76,73v6"/>
+</vector>

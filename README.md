@@ -1,5 +1,9 @@
 # 팟링크 (PodLink) — 갤럭시에서 쓰는 에어팟 도우미
 
+> 이 저장소에는 앱이 두 개 있습니다.
+> - **팟링크** (`app/`): 아래 설명
+> - **DWG 뷰어** (`dwgviewer/`): 휴대폰에서 AutoCAD 도면(DWG·DXF) 보기. 설치와 사용법은 [dwgviewer/README.md](dwgviewer/README.md)
+
 갤럭시(안드로이드) 폰에서 에어팟을 아이폰처럼 편하게 쓰기 위한 앱입니다.
 
 ## 기능
@@ -45,7 +49,7 @@
 ## 빌드
 
 ```bash
-./gradlew assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug   # app/build/outputs/apk/debug/app-debug.apk, dwgviewer/build/outputs/apk/debug/dwgviewer-debug.apk
 ./gradlew testDebugUnitTest
 ```
 

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>DWG 뷰어</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="dark">
+<div id="app">
+  <canvas id="view" aria-label="도면"></canvas>
+
+  <header id="topbar" hidden>
+    <button class="icon" id="btnOpen2" title="파일 열기 · 최근 파일" aria-label="파일 열기, 최근 파일">
+      <svg viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>
+    </button>
+    <div id="titleBox">
+      <div id="fileName"></div>
+      <div id="fileInfo"></div>
+    </div>
+    <button class="icon" id="btnLayers" title="레이어" aria-label="레이어">
+      <svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5z"/><path d="m2 12.5 10 5 10-5"/><path d="m2 17 10 5 10-5"/></svg>
+    </button>
+    <button class="icon" id="btnTheme" title="배경색 바꾸기" aria-label="배경색 바꾸기">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" class="solid"/></svg>
+    </button>
+  </header>
+
+  <div id="tools" hidden>
+    <button class="fab" id="btnMeasure" title="거리 재기" aria-label="거리 재기">
+      <svg viewBox="0 0 24 24"><path d="M3 17 17 3l4 4L7 21z"/><path d="m7 13 2 2m1-5 2 2m1-5 2 2"/></svg>
+    </button>
+    <button class="fab" id="btnFit" title="전체 보기" aria-label="전체 보기">
+      <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+  </div>
+
+  <nav id="tabs" hidden></nav>
+
+  <div id="measureInfo" hidden></div>
+
+  <section id="start">
+    <button class="icon" id="btnCloseStart" title="도면으로 돌아가기" aria-label="도면으로 돌아가기" hidden>
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+    <div class="startInner">
+      <div class="logo">
+        <svg viewBox="0 0 64 64"><rect x="8" y="8" width="48" height="40"/><path d="M32 8v14M32 34v14M8 28h12"/><path d="M32 22a12 12 0 0 1 12 12H32" class="thin"/><path d="M8 56h48M8 53v6M56 53v6" class="thin"/></svg>
+      </div>
+      <h1>DWG 뷰어</h1>
+      <p class="sub">AutoCAD 도면(DWG·DXF)을 휴대폰에서 바로 봅니다</p>
+      <button id="btnOpen" class="primary">도면 파일 열기</button>
+      <p class="hint" id="startHint">카카오톡·메일·내 파일에서 DWG 파일을 누르고 <b>DWG 뷰어</b>를 골라도 열려요</p>
+      <p class="error" id="startError" hidden></p>
+      <div id="recentBox" hidden>
+        <h2>최근 연 파일</h2>
+        <ul id="recentList"></ul>
+      </div>
+    </div>
+  </section>
+
+  <aside id="layerPanel" hidden>
+    <div class="panelHead">
+      <h2>레이어</h2>
+      <button class="icon" id="btnCloseLayers" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="panelActions">
+      <button id="btnAllOn">모두 켜기</button>
+      <button id="btnAllOff">모두 끄기</button>
+    </div>
+    <ul id="layerList"></ul>
+  </aside>
+
+  <div id="loading" hidden>
+    <div class="spinner"></div>
+    <div id="loadingText">불러오는 중…</div>
+  </div>
+
+  <div id="toast" hidden></div>
+  <input type="file" id="fileInput" accept=".dwg,.dxf,application/acad,image/vnd.dwg,image/vnd.dxf" hidden>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

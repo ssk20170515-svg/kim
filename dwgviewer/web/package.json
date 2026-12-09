@@ -1,0 +1,16 @@
+{
+  "name": "dwgviewer-web",
+  "private": true,
+  "version": "1.0.0",
+  "description": "DWG 뷰어 앱의 도면 파싱 worker 번들 (LibreDWG WebAssembly)",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@mlightcad/libredwg-web": "0.9.10"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0"
+  }
+}
