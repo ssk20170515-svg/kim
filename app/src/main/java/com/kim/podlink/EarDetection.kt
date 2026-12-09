@@ -54,6 +54,10 @@ object EarDetection {
 
         when {
             // 한쪽이라도 뺐음
+            // 한쪽 귀 모드: 한쪽만 빼면 멈추지 않고 낀 쪽으로 계속 재생
+            inEar < prev && inEar >= 1 && OneEarRouter.enabled(context) -> {
+                log("한쪽 빼서 → 낀 쪽으로 계속 재생")
+            }
             inEar < prev -> {
                 val wasPlaying = am.isMusicActive || now - lastMusicActiveAt < 3_000
                 if (wasPlaying) {

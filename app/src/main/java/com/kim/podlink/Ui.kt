@@ -479,6 +479,59 @@ private fun SettingsCard(
                     Text(msg, color = color, fontSize = 13.sp, lineHeight = 18.sp)
                     last?.let { Text("마지막 동작: $it", color = TextSub, fontSize = 12.sp) }
                 }
+
+                // 한쪽 귀 모드
+                Spacer(Modifier.height(14.dp))
+                var oneEar by remember { mutableStateOf(prefs.getBoolean(OneEarRouter.KEY_ENABLED, false)) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("한쪽 귀 모드", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "한쪽만 끼면 그쪽으로만 소리가 나와요 (전체 소리를 모노로). 뺀 쪽은 조용해지고, 한쪽을 빼도 음악이 멈추지 않아요. (직접 연결됐을 때 작동 · 실험)",
+                            color = TextSub, fontSize = 13.sp,
+                        )
+                    }
+                    Switch(
+                        checked = oneEar,
+                        onCheckedChange = {
+                            oneEar = it
+                            prefs.edit().putBoolean(OneEarRouter.KEY_ENABLED, it).apply()
+                            OneEarRouter.refresh(ctx)
+                        },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Green),
+                    )
+                }
+                if (oneEar) {
+                    val linked by AapClient.linked.collectAsState()
+                    val earState by AapClient.ear.collectAsState()
+                    val route by OneEarRouter.state.collectAsState()
+                    val err by OneEarRouter.error.collectAsState()
+                    val primaryLeft by OneEarRouter.primaryIsLeft.collectAsState()
+                    val oneIn = earState?.let { (it.first == 0) != (it.second == 0) } == true
+                    Spacer(Modifier.height(6.dp))
+                    when {
+                        !linked -> Text("⚠ 지금은 에어팟과 직접 연결이 안 돼서 작동하지 않아요.", color = Orange, fontSize = 13.sp, lineHeight = 18.sp)
+                        route != null -> Text("✅ $route", color = Green, fontSize = 13.sp, lineHeight = 18.sp)
+                        else -> Text("대기 중 · 한쪽만 끼면 바뀌어요", color = TextSub, fontSize = 13.sp)
+                    }
+                    err?.let { Text(it, color = Orange, fontSize = 12.sp, lineHeight = 17.sp) }
+                    if (linked && oneIn) {
+                        if (primaryLeft == null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text("지금 귀에 낀 쪽이 어느 쪽인가요?", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
+                                SideButton("왼쪽", true, Modifier.weight(1f)) { OneEarRouter.teach(ctx, true) }
+                                SideButton("오른쪽", true, Modifier.weight(1f)) { OneEarRouter.teach(ctx, false) }
+                            }
+                        } else {
+                            TextButton(onClick = { OneEarRouter.flip(ctx) }) {
+                                Text("소리가 뺀 쪽에서 나와요 (좌우 반대로)", color = Blue, fontSize = 13.sp)
+                            }
+                        }
+                    } else if (linked && primaryLeft == null) {
+                        Text("한쪽만 끼면 어느 쪽인지 물어볼게요 (한쪽을 케이스에 넣었다 빼면 자동으로 알아내요)", color = TextSub, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                }
             }
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

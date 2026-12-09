@@ -141,6 +141,7 @@ object AapClient {
                 _ear.value = null
                 PodRepository.onAapDisconnected()
                 EarDetection.reset()
+                OneEarRouter.onDisconnected(context)
             }
             if (!running) break
             // 화면을 보고 있으면 자주, 아니면 가끔 다시 시도 (에어팟이 다시 연결되면 kick()으로 바로 깨어남)
@@ -226,7 +227,10 @@ object AapClient {
         // 착용 상태: 04 00 04 00 06 00 [주 유닛] [보조 유닛]  (0 귀에 있음, 1 귀 밖, 2 케이스 안)
         if (p.size >= 8 && p.u(0) == 0x04 && p.u(1) == 0x00 && p.u(2) == 0x04 && p.u(3) == 0x00 && p.u(4) == 0x06 && p.u(5) == 0x00) {
             _ear.value = p.u(6) to p.u(7)
-            appContext?.let { EarDetection.onEarState(it, p.u(6), p.u(7)) }
+            appContext?.let {
+                OneEarRouter.onEar(it, p.u(6), p.u(7))
+                EarDetection.onEarState(it, p.u(6), p.u(7))
+            }
             return
         }
         // 주소 확인용 키: 04 00 04 00 31 00 [개수] ([종류] 00 [길이] 00 [키...])...
@@ -275,6 +279,7 @@ object AapClient {
             }
             _status.value = "접속됨 · 배터리 받음 (L=$left R=$right C=$case)"
             PodRepository.onAapBattery(left, right, case, lc, rc, cc)
+            appContext?.let { OneEarRouter.onBattery(it, lc, rc) }
         }
     }
 
