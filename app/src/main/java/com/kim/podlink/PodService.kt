@@ -176,6 +176,9 @@ class PodService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == OneEarRouter.ACTION_TEACH) {
+            OneEarRouter.teach(this, intent.getBooleanExtra(OneEarRouter.EXTRA_LEFT, true))
+        }
         if (intent?.action == ACTION_PULL_NEAREST) {
             PodSwitcher.pullNearest(this) {
                 // '백그라운드 실행'을 꺼 두었으면 다 끝난 뒤 서비스도 끈다
@@ -301,6 +304,11 @@ class PodService : Service() {
             NotificationChannel(CHANNEL_ID, "에어팟 배터리", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "알림창에 에어팟 배터리를 표시합니다"
                 setShowBadge(false)
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(OneEarRouter.ASK_CHANNEL, "귀 감지 왼쪽/오른쪽 확인", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "한쪽만 꼈을 때 어느 쪽인지 처음 한 번 물어봅니다"
             },
         )
         nm.createNotificationChannel(

@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 /**
- * 한쪽 귀 모드 (실험):
+ * 자동 귀 감지의 '뺀 쪽은 소리 안 나게' 부분 (실험):
  * 에어팟을 한쪽만 끼면 휴대폰 소리를 모노로 바꾸고, 좌우 균형을 낀 쪽으로 몰아서
  * 뺀 쪽은 조용해지고 낀 쪽에서 전체 소리가 나오게 한다. 양쪽 다 끼거나 연결이 끊기면 원래대로.
  *
@@ -19,7 +19,6 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass
  *  - 또는 화면에서 "지금 낀 쪽: 왼쪽/오른쪽"을 눌러 알려준다
  */
 object OneEarRouter {
-    const val KEY_ENABLED = "one_ear_mode"
     private const val PREFS = "one_ear"
 
     private val _primaryIsLeft = MutableStateFlow<Boolean?>(null)
@@ -38,8 +37,42 @@ object OneEarRouter {
     private var learnedThisSession = false
     private var balanceOk = true
 
-    fun enabled(context: Context) =
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+    /** '자동 귀 감지'를 켜면 같이 동작 (아이폰처럼 뺀 쪽은 소리가 안 나게) */
+    fun enabled(context: Context) = EarDetection.enabled(context)
+
+    // ---- 처음 한 번 '낀 쪽이 왼쪽/오른쪽?'을 알림으로 물어보기 ----
+    const val ACTION_TEACH = "com.kim.podlink.TEACH_SIDE"
+    const val EXTRA_LEFT = "left"
+    const val ASK_CHANNEL = "ear_side"
+    private const val ASK_ID = 3
+    private var askedThisSession = false
+
+    private fun ask(context: Context) {
+        if (askedThisSession) return
+        askedThisSession = true
+        fun action(left: Boolean) = android.app.PendingIntent.getService(
+            context, if (left) 21 else 22,
+            android.content.Intent(context, PodService::class.java).setAction(ACTION_TEACH).putExtra(EXTRA_LEFT, left),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = androidx.core.app.NotificationCompat.Builder(context, ASK_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_pods)
+            .setContentTitle("지금 귀에 낀 에어팟은 어느 쪽인가요?")
+            .setContentText("알려주면 그쪽으로만 소리가 나요 (처음 한 번만)")
+            .addAction(0, "왼쪽", action(true))
+            .addAction(0, "오른쪽", action(false))
+            .setAutoCancel(true)
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .build()
+        try {
+            context.getSystemService(android.app.NotificationManager::class.java)?.notify(ASK_ID, n)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    private fun cancelAsk(context: Context) {
+        context.getSystemService(android.app.NotificationManager::class.java)?.cancel(ASK_ID)
+    }
 
     /** 에어팟 착용 상태: 0 귀, 1 밖, 2 케이스 */
     @Synchronized
@@ -94,6 +127,7 @@ object OneEarRouter {
     private fun learn(context: Context, primaryLeft: Boolean) {
         val changed = _primaryIsLeft.value != primaryLeft
         _primaryIsLeft.value = primaryLeft
+        cancelAsk(context)
         if (!learnedThisSession) {
             // 연결할 때마다 같은 결과가 나오면 다음부터는 처음부터 그 값을 쓴다
             learnedThisSession = true
@@ -113,6 +147,8 @@ object OneEarRouter {
     fun onDisconnected(context: Context) {
         lastEar = null
         learnedThisSession = false
+        askedThisSession = false
+        cancelAsk(context)
         _primaryIsLeft.value = null
         restore(context)
     }
@@ -131,6 +167,7 @@ object OneEarRouter {
         }
         val pl = _primaryIsLeft.value
         if (pl == null) {
+            ask(context)
             // 왼/오를 모르면 모노만 (양쪽에서 같은 전체 소리)
             if (set(context, true, 0f)) _state.value = "한쪽 착용 · 모노(양쪽 같은 소리). 왼쪽/오른쪽을 알려주면 뺀 쪽은 조용해져요"
         } else {
