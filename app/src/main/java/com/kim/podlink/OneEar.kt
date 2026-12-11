@@ -161,6 +161,14 @@ object OneEarRouter {
         }
         val pIn = ear.first == 0
         val sIn = ear.second == 0
+        // 양쪽 다 귀에서 뺐는데 케이스에는 안 넣음 → 소리를 휴대폰 스피커로
+        if (!pIn && !sIn && !(ear.first == 2 && ear.second == 2)) {
+            restore(context)
+            val err = forceSpeaker(context, true)
+            _state.value = if (err == null) "양쪽 다 뺌 → 휴대폰 스피커로 소리" else null
+            if (err != null) _error.value = "휴대폰 스피커로 바꾸기가 막혔어요 ($err)"
+            return
+        }
         if (pIn == sIn) {
             restore(context)
             return
@@ -184,6 +192,7 @@ object OneEarRouter {
     fun restore(context: Context) {
         _state.value = null
         val p = prefs(context)
+        if (p.getBoolean("forced", false)) forceSpeaker(context, false)
         if (!p.getBoolean("routed", false)) return
         callMono(p.getBoolean("orig_mono", false))
         callBalance(p.getFloat("orig_balance", 0f))
@@ -236,6 +245,23 @@ object OneEarRouter {
     private fun callMono(on: Boolean): String? = invoke("setMasterMono", Boolean::class.javaPrimitiveType!!, on)
 
     private fun callBalance(v: Float): String? = invoke("setMasterBalance", Float::class.javaPrimitiveType!!, v)
+
+    /**
+     * 미디어 소리를 블루투스 대신 휴대폰으로 (안드로이드 내부의 'A2DP 끄기' 설정, 숨은 API).
+     * 성공하면 null, 실패하면 이유
+     */
+    private fun forceSpeaker(context: Context, on: Boolean): String? {
+        val r = try {
+            // FOR_MEDIA = 1, FORCE_NO_BT_A2DP = 10, FORCE_NONE = 0
+            val res = audioSystem!!.getMethod("setForceUse", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .invoke(null, 1, if (on) 10 else 0)
+            if (res is Int && res != 0) "코드 $res" else null
+        } catch (t: Throwable) {
+            (t.cause ?: t).javaClass.simpleName.take(20)
+        }
+        prefs(context).edit().putBoolean("forced", on && r == null).apply()
+        return r
+    }
 
     private fun invoke(name: String, type: Class<*>, arg: Any): String? = try {
         val r = audioSystem!!.getMethod(name, type).invoke(null, arg)
