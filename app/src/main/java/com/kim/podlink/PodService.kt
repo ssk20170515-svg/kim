@@ -83,6 +83,7 @@ class PodService : Service() {
             val gone = removedDevices.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && connectedPods.remove(it.id) }
             if (gone.isEmpty()) return
             OneEarRouter.onDisconnected(this@PodService)
+            EarDetection.fullReset()
             LocationStore.record(this@PodService, LocationStore.REASON_DISCONNECTED)
             if (getSharedPreferences("settings", MODE_PRIVATE).getBoolean("left_behind_alert", false)) {
                 showLeftBehindAlert(gone.first().productName?.toString() ?: "AirPods")

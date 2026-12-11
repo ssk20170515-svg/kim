@@ -82,7 +82,15 @@ object EarDetection {
         }
     }
 
-    fun reset() {
+    /**
+     * 직접 연결이 잠깐 끊겼을 때: 마지막 착용 상태는 기억해 둔다.
+     * (에어팟을 빼는 순간 연결이 다시 붙으면, 그 전 상태를 잊어버려서 '뺐다'를 못 알아채던 문제)
+     */
+    fun reset() {}
+
+    /** 에어팟 블루투스 연결 자체가 끊겼을 때 */
+    @Synchronized
+    fun fullReset() {
         lastInEar = -1
         pausedByUs = false
     }

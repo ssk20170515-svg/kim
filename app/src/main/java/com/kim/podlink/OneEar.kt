@@ -163,10 +163,10 @@ object OneEarRouter {
         val sIn = ear.second == 0
         // 양쪽 다 귀에서 뺐는데 케이스에는 안 넣음 → 소리를 휴대폰 스피커로
         if (!pIn && !sIn && !(ear.first == 2 && ear.second == 2)) {
+            // 휴대폰 스피커로 강제로 바꾸는 건 갤럭시가 막아서(코드 1) 안내만 한다
             restore(context)
-            val err = forceSpeaker(context, true)
-            _state.value = if (err == null) "양쪽 다 뺌 → 휴대폰 스피커로 소리" else null
-            if (err != null) _error.value = "휴대폰 스피커로 바꾸기가 막혔어요 ($err)"
+            _error.value = null
+            _state.value = "양쪽 다 뺌 · 휴대폰으로 들으려면 빠른 설정 → 미디어 출력 → '이 휴대폰'"
             return
         }
         if (pIn == sIn) {
