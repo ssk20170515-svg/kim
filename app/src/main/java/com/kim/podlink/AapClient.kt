@@ -140,16 +140,21 @@ object AapClient {
                 _linked.value = false
                 _ear.value = null
                 PodRepository.onAapDisconnected()
+                // 잠깐 끊긴 것일 수 있으니 착용 상태·왼쪽/오른쪽은 기억해 둔다 (블루투스 자체가 끊기면 서비스가 초기화)
                 EarDetection.reset()
-                OneEarRouter.onDisconnected(context)
             }
             if (!running) break
             // 화면을 보고 있으면 자주, 아니면 가끔 다시 시도 (에어팟이 다시 연결되면 kick()으로 바로 깨어남)
             // 실패가 이어지면 점점 덜 자주 시도 (자꾸 접속을 시도하면 이어폰 소리가 끊길 수 있음)
             failStreak = if (linkedThisRound) 0 else failStreak + 1
             linkedThisRound = false
-            val base = if (PodRepository.uiVisible.value) 15_000L else 60_000L
-            val wait = (base * minOf(failStreak, 4).coerceAtLeast(1))
+            val wait = when {
+                // 에어팟이 연결돼 있으면 빨리 다시 붙는다: 2, 4, 8, 15초 … (6번 넘게 실패하면 1분 간격)
+                device != null && failStreak <= 6 -> minOf(2_000L shl (failStreak - 1).coerceIn(0, 3), 15_000L)
+                device != null -> 60_000L
+                // 연결된 에어팟이 없으면 기다림 (에어팟이 연결되면 kick()으로 바로 깨어남)
+                else -> 30_000L
+            }
             synchronized(wake) { wake.wait(wait) }
         }
     }
@@ -187,9 +192,7 @@ object AapClient {
         val device = adapter.getRemoteDevice(address)
         currentAddress = address
         _status.value = "접속 중…"
-        val s = createSocket(device)
-        socket = s
-        s.connect()
+        val s = connectSocket(device)
         _status.value = "접속됨 · 배터리 기다리는 중"
         _linked.value = true
         linkedThisRound = true
@@ -293,22 +296,20 @@ object AapClient {
         }
     }
 
-    /** 숨은 API로 BR/EDR L2CAP 소켓을 만든다. 안드로이드 버전마다 방법이 달라 여러 개를 시도 */
-    internal fun createSocket(device: BluetoothDevice): BluetoothSocket {
-        val errors = mutableListOf<String>()
+    /** 숨은 API로 BR/EDR L2CAP 소켓을 만드는 방법들. 안드로이드 버전·기종마다 되는 게 달라 여러 개를 준비 */
+    private fun socketMakers(device: BluetoothDevice): List<Pair<String, () -> BluetoothSocket>> {
+        val list = mutableListOf<Pair<String, () -> BluetoothSocket>>()
         for (name in listOf("createInsecureL2capSocket", "createL2capSocket")) {
-            try {
+            list += name to {
                 val m = BluetoothDevice::class.java.getDeclaredMethod(name, Int::class.javaPrimitiveType)
                 m.isAccessible = true
-                return m.invoke(device, PSM) as BluetoothSocket
-            } catch (t: Throwable) {
-                errors += "$name:${(t.cause ?: t).javaClass.simpleName}"
+                m.invoke(device, PSM) as BluetoothSocket
             }
         }
         for (c in BluetoothSocket::class.java.declaredConstructors) {
             val types = c.parameterTypes
             if (BluetoothDevice::class.java !in types) continue
-            try {
+            list += "ctor${types.size}" to {
                 val intCount = types.count { it == Int::class.javaPrimitiveType }
                 var intIndex = 0
                 val args = types.map { t ->
@@ -328,12 +329,58 @@ object AapClient {
                     }
                 }.toTypedArray()
                 c.isAccessible = true
-                return c.newInstance(*args) as BluetoothSocket
+                c.newInstance(*args) as BluetoothSocket
+            }
+        }
+        // 지난번에 접속까지 성공한 방법을 맨 앞으로
+        val good = goodMaker
+        return list.sortedBy { if (it.first == good) 0 else 1 }
+    }
+
+    /** 접속까지 성공했던 소켓 만드는 방법 이름 */
+    @Volatile private var goodMaker: String? = null
+
+    /** 소켓만 만들기 (연결은 안 함) */
+    internal fun createSocket(device: BluetoothDevice): BluetoothSocket {
+        val errors = mutableListOf<String>()
+        for ((name, make) in socketMakers(device)) {
+            try {
+                return make()
             } catch (t: Throwable) {
-                errors += "ctor${types.size}:${(t.cause ?: t).javaClass.simpleName}"
+                errors += "$name:${(t.cause ?: t).javaClass.simpleName}"
             }
         }
         throw IllegalStateException("소켓 생성 실패 ${errors.joinToString(",")}")
+    }
+
+    /** 소켓을 만들어 접속까지. 한 방법이 실패하면 다음 방법으로 (한 번에 최대 2번 접속 시도) */
+    private fun connectSocket(device: BluetoothDevice): BluetoothSocket {
+        val errors = mutableListOf<String>()
+        var connectTries = 0
+        for ((name, make) in socketMakers(device)) {
+            if (connectTries >= 2) break
+            val s = try {
+                make()
+            } catch (t: Throwable) {
+                errors += "$name:${(t.cause ?: t).javaClass.simpleName}"
+                continue
+            }
+            socket = s
+            connectTries++
+            try {
+                s.connect()
+                goodMaker = name
+                return s
+            } catch (t: Throwable) {
+                errors += "$name:${(t.cause ?: t).javaClass.simpleName}"
+                try {
+                    s.close()
+                } catch (_: Exception) {
+                }
+                socket = null
+            }
+        }
+        throw IllegalStateException("접속 실패 ${errors.joinToString(",")}")
     }
 
     private fun ByteArray.u(i: Int) = this[i].toInt() and 0xFF

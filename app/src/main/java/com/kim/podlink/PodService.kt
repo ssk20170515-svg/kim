@@ -137,6 +137,8 @@ class PodService : Service() {
             combine(PodRepository.uiVisible, PodSwitcher.busy) { visible, busy -> visible || busy != null }
                 .distinctUntilChanged()
                 .collect { f ->
+                    // 앱 화면을 열면 직접 연결도 바로 다시 시도
+                    if (f) AapClient.kick()
                     fast = f
                     restartScan()
                 }
