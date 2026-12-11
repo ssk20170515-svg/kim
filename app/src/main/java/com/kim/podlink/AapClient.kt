@@ -228,8 +228,15 @@ object AapClient {
         if (p.size >= 8 && p.u(0) == 0x04 && p.u(1) == 0x00 && p.u(2) == 0x04 && p.u(3) == 0x00 && p.u(4) == 0x06 && p.u(5) == 0x00) {
             _ear.value = p.u(6) to p.u(7)
             appContext?.let {
-                OneEarRouter.onEar(it, p.u(6), p.u(7))
-                EarDetection.onEarState(it, p.u(6), p.u(7))
+                // 한쪽 기능에서 문제가 생겨도 멈춤/재생과 직접 연결은 계속 되게
+                try {
+                    OneEarRouter.onEar(it, p.u(6), p.u(7))
+                } catch (_: Throwable) {
+                }
+                try {
+                    EarDetection.onEarState(it, p.u(6), p.u(7))
+                } catch (_: Throwable) {
+                }
             }
             return
         }
@@ -279,7 +286,10 @@ object AapClient {
             }
             _status.value = "접속됨 · 배터리 받음 (L=$left R=$right C=$case)"
             PodRepository.onAapBattery(left, right, case, lc, rc, cc)
-            appContext?.let { OneEarRouter.onBattery(it, lc, rc) }
+            try {
+                appContext?.let { OneEarRouter.onBattery(it, lc, rc) }
+            } catch (_: Throwable) {
+            }
         }
     }
 
