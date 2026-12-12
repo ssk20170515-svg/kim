@@ -190,8 +190,14 @@ fun PodLinkScreen(
                 fun t(v: Int) = when (v) { 0 -> "귀"; 1 -> "밖"; 2 -> "케이스"; else -> "?" }
                 " · 착용: ${t(a)}/${t(b)}"
             } ?: if (aapLinked) " · 착용 정보 아직 없음" else ""
+            val packets by AapClient.packets.collectAsState()
+            val connects by AapClient.connects.collectAsState()
+            val diagText = if (aapLinked) {
+                val age = if (AapClient.lastPacketAt == 0L) "-" else "${(now - AapClient.lastPacketAt) / 1000}초 전"
+                "\n신호 ${packets}개 (마지막 $age) · 접속 ${connects}번"
+            } else if (connects > 0) "\n접속 ${connects}번" else ""
             Text(
-                "직접 연결: $aap$earText",
+                "직접 연결: $aap$earText$diagText",
                 color = TextSub, fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,

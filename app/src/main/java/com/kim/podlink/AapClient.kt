@@ -70,6 +70,13 @@ object AapClient {
         }.start()
     }
 
+    /** 진단용: 이번 연결에서 받은 신호 개수, 마지막으로 받은 시각, 접속 횟수 */
+    private val _packets = MutableStateFlow(0)
+    val packets: StateFlow<Int> = _packets
+    @Volatile var lastPacketAt = 0L
+    private val _connects = MutableStateFlow(0)
+    val connects: StateFlow<Int> = _connects
+
     private val _status = MutableStateFlow("아직 시도 안 함")
     /** 진단용 상태 문구 */
     val status: StateFlow<String> = _status
@@ -150,7 +157,7 @@ object AapClient {
             linkedThisRound = false
             val wait = when {
                 // 에어팟이 연결돼 있으면 빨리 다시 붙는다: 2, 4, 8, 15초 … (6번 넘게 실패하면 1분 간격)
-                device != null && failStreak <= 6 -> minOf(2_000L shl (failStreak - 1).coerceIn(0, 3), 15_000L)
+                device != null && failStreak <= 6 -> minOf(5_000L shl (failStreak - 1).coerceIn(0, 3), 30_000L)
                 device != null -> 60_000L
                 // 연결된 에어팟이 없으면 기다림 (에어팟이 연결되면 kick()으로 바로 깨어남)
                 else -> 30_000L
@@ -194,6 +201,8 @@ object AapClient {
         _status.value = "접속 중…"
         val s = connectSocket(device)
         _status.value = "접속됨 · 배터리 기다리는 중"
+        _packets.value = 0
+        _connects.value = _connects.value + 1
         _linked.value = true
         linkedThisRound = true
         val out = s.outputStream
@@ -219,6 +228,10 @@ object AapClient {
         val buf = ByteArray(2048)
         while (running) {
             val n = input.read(buf)
+            if (n > 0) {
+                _packets.value = _packets.value + 1
+                lastPacketAt = SystemClock.elapsedRealtime()
+            }
             if (n < 0) break
             handle(buf.copyOf(n))
         }
@@ -358,7 +371,7 @@ object AapClient {
         val errors = mutableListOf<String>()
         var connectTries = 0
         for ((name, make) in socketMakers(device)) {
-            if (connectTries >= 2) break
+            if (connectTries >= 1) break  // v4.1의 두 번째 방법 시도는 되돌림 (v4.0과 같게)
             val s = try {
                 make()
             } catch (t: Throwable) {
