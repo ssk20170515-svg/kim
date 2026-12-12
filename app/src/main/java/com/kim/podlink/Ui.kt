@@ -488,23 +488,12 @@ private fun SettingsCard(
 
                     // 한쪽만 꼈을 때 소리 방향
                     val route by OneEarRouter.state.collectAsState()
-                    val err by OneEarRouter.error.collectAsState()
                     val primaryLeft by OneEarRouter.primaryIsLeft.collectAsState()
                     val oneIn = earState?.let { (it.first == 0) != (it.second == 0) } == true
                     route?.let { Text("🎧 $it", color = Green, fontSize = 13.sp, lineHeight = 18.sp) }
-                    err?.let { Text(it, color = Orange, fontSize = 12.sp, lineHeight = 17.sp) }
-                    if (linked && oneIn) {
-                        if (primaryLeft == null) {
-                            Spacer(Modifier.height(6.dp))
-                            Text("지금 귀에 낀 쪽이 어느 쪽인가요? (알려주면 그쪽으로만 소리가 나요)", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
-                                SideButton("왼쪽", true, Modifier.weight(1f)) { OneEarRouter.teach(ctx, true) }
-                                SideButton("오른쪽", true, Modifier.weight(1f)) { OneEarRouter.teach(ctx, false) }
-                            }
-                        } else {
-                            TextButton(onClick = { OneEarRouter.flip(ctx) }) {
-                                Text("소리가 뺀 쪽에서 나와요 (좌우 반대로)", color = Blue, fontSize = 13.sp)
-                            }
+                    if (linked && oneIn && route != null && primaryLeft != null) {
+                        TextButton(onClick = { OneEarRouter.flip(ctx) }) {
+                            Text("소리가 뺀 쪽에서 나와요 (좌우 반대로)", color = Blue, fontSize = 13.sp)
                         }
                     }
                 }

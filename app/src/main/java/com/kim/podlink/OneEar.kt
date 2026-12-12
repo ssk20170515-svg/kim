@@ -175,7 +175,9 @@ object OneEarRouter {
         }
         val pl = _primaryIsLeft.value
         if (pl == null) {
-            ask(context)
+            // 왼쪽/오른쪽을 아직 모르면 아무것도 바꾸지 않는다 (한쪽을 케이스에 넣었다 빼면 자동으로 알아냄)
+            restore(context)
+            return
             // 왼/오를 모르면 모노만 (양쪽에서 같은 전체 소리)
             if (set(context, true, 0f)) _state.value = "한쪽 착용 · 모노(양쪽 같은 소리). 왼쪽/오른쪽을 알려주면 뺀 쪽은 조용해져요"
         } else {
@@ -208,17 +210,14 @@ object OneEarRouter {
                 .putBoolean("routed", true)
                 .apply()
         }
-        val r1 = callMono(mono)
+        // 모노는 갤럭시에서 막혀 있을 수 있음(코드 1) → 실패해도 무시하고 좌우 균형만 쓴다
+        callMono(mono)
         val r2 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) callBalance(balance) else "안드로이드 10 이상 필요"
         balanceOk = r2 == null
-        if (r1 != null || (r2 != null && balance != 0f)) {
-            _error.value = "이 휴대폰이 소리 방향 바꾸기를 막았어요 (모노: ${r1 ?: "ok"}, 균형: ${r2 ?: "ok"})"
-            if (r1 != null) {
-                restore(context)
-                return false
-            }
-        } else {
-            _error.value = null
+        _error.value = null
+        if (r2 != null) {
+            restore(context)
+            return false
         }
         return true
     }

@@ -55,15 +55,17 @@ object EarDetection {
         when {
             // 한쪽이라도 뺐음
             inEar < prev -> {
-                val wasPlaying = am.isMusicActive || now - lastMusicActiveAt < 3_000
+                // 에어팟이 스스로 먼저 멈추는 경우도 있어서 최근 10초 안에 재생 중이었으면 재생 중으로 본다
+                val wasPlaying = isPlaying(am) || now - lastMusicActiveAt < 10_000
+                // 재생 중인지 확실하지 않아도 일시정지는 일단 보낸다 (멈춰 있으면 아무 일 없음)
+                sendKey(am, KeyEvent.KEYCODE_MEDIA_PAUSE)
                 if (wasPlaying) {
-                    sendKey(am, KeyEvent.KEYCODE_MEDIA_PAUSE)
                     holdFocus(am)
                     if (!pausedByUs) countAtPause = prev
                     pausedByUs = true
                     log(if (inEar == 0) "양쪽 다 빼서 멈춤" else "한쪽 빼서 멈춤")
                 } else {
-                    log("뺐음 (재생 중이 아니라서 그대로)")
+                    log("뺐음 · 일시정지 보냄")
                 }
             }
             // 다시 꼈음 → 뺐던 만큼 다시 끼면 재생
@@ -130,6 +132,16 @@ object EarDetection {
             am.abandonAudioFocusRequest(req)
         } catch (_: Exception) {
         }
+    }
+
+    /** 지금 무언가 재생 중인지 (음악 스트림 + 실제로 재생 중인 앱 목록) */
+    fun isPlaying(am: AudioManager): Boolean = am.isMusicActive || try {
+        am.activePlaybackConfigurations.any {
+            val u = it.audioAttributes.usage
+            u == AudioAttributes.USAGE_MEDIA || u == AudioAttributes.USAGE_GAME || u == AudioAttributes.USAGE_UNKNOWN
+        }
+    } catch (_: Exception) {
+        false
     }
 
     private fun sendKey(am: AudioManager, code: Int) {
