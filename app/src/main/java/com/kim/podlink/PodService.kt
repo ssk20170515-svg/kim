@@ -67,6 +67,8 @@ class PodService : Service() {
             val pods = addedDevices.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && AudioConnection.isPodsName(it.productName) }
             if (pods.isEmpty()) return
             pods.forEach { connectedPods.add(it.id) }
+            // 귀 감지로 줄여 둔 볼륨이 남아 있으면 되돌리기
+            EarDetection.unmute(this@PodService)
             // 에어팟에 직접 접속해서 정확한 배터리 받기 (실험)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pods.first().address.takeIf { it.isNotBlank() }?.let {

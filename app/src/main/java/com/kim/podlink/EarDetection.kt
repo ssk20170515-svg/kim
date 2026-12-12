@@ -70,7 +70,9 @@ object EarDetection {
                     log(if (inEar == 0) "양쪽 다 빼서 멈춤" else "한쪽 빼서 멈춤")
                     // 인스타그램처럼 멈춤 신호를 무시하는 앱: 잠시 뒤에도 재생 중이면 소리를 끈다
                     val app = context.applicationContext
+                    muteWanted = true
                     handler.postDelayed({ muteIfStillPlaying(app, prev) }, 900)
+                    handler.postDelayed({ muteIfStillPlaying(app, prev) }, 2_500)
                 } else {
                     log("뺐음 · 일시정지 보냄")
                 }
@@ -85,7 +87,10 @@ object EarDetection {
             }
         }
         // 멈추지 않는 앱 때문에 소리를 꺼 뒀으면, 뺐던 만큼 다시 끼면 켠다
-        if (inEar > prev && inEar >= countAtMute) unmute(context)
+        if (inEar > prev && inEar >= countAtMute) {
+            muteWanted = false
+            unmute(context)
+        }
         // 둘 다 케이스에 넣었으면 다시 재생하지 않음
         if (primary == 2 && secondary == 2 && pausedByUs) {
             pausedByUs = false
@@ -111,31 +116,48 @@ object EarDetection {
 
     @Synchronized
     private fun muteIfStillPlaying(context: Context, countBefore: Int) {
-        if (!pausedByUs) return
+        // 인스타처럼 멈춘 척 다시 소리 권한을 가져가는 앱이 있어서, '우리가 멈췄는지'와 상관없이 실제 재생 여부만 본다
+        if (!muteWanted) return
+        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_MUTED, false)) return
         val am = context.getSystemService(AudioManager::class.java) ?: return
-        if (!isPlaying(am) || am.isStreamMute(AudioManager.STREAM_MUSIC)) return
+        if (!isPlaying(am)) return
         try {
-            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+            val vol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            if (vol == 0) return
+            prefs.edit().putBoolean(KEY_MUTED, true).putInt(KEY_SAVED_VOL, vol).apply()
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
             countAtMute = countBefore
-            context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean(KEY_MUTED, true).apply()
-            log("안 멈추는 앱이라 소리를 껐어요 (다시 끼거나 볼륨을 올리면 들려요)")
-        } catch (_: Exception) {
+            log("안 멈추는 앱이라 소리를 줄였어요 (다시 끼거나 볼륨을 올리면 들려요)")
+        } catch (e: Exception) {
+            prefs.edit().putBoolean(KEY_MUTED, false).apply()
+            log("소리 줄이기 실패: ${e.javaClass.simpleName}")
         }
     }
 
-    /** 우리가 꺼 둔 소리 다시 켜기 (앱이 꺼졌다 켜져도 서비스 시작 때 불러서 안전하게) */
+    /**
+     * 우리가 줄여 둔 소리 되돌리기. 에어팟으로 소리가 나가는 중일 때만 되돌린다
+     * (끊긴 뒤 휴대폰 스피커에 에어팟 볼륨을 넣으면 갑자기 커질 수 있어서 → 다음에 에어팟이 연결될 때 되돌림)
+     */
     @Synchronized
     fun unmute(context: Context) {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_MUTED, false)) return
+        val am = context.getSystemService(AudioManager::class.java) ?: return
+        val onA2dp = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+        if (!onA2dp) return
         prefs.edit().putBoolean(KEY_MUTED, false).apply()
         try {
-            context.getSystemService(AudioManager::class.java)
-                ?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+            // 사용자가 그새 볼륨을 올렸으면 그대로 둔다
+            if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, prefs.getInt(KEY_SAVED_VOL, 5), 0)
+            }
         } catch (_: Exception) {
         }
     }
 
+    @Volatile private var muteWanted = false
+    private const val KEY_SAVED_VOL = "ear_saved_vol"
     private const val KEY_MUTED = "ear_muted"
 
     private fun log(text: String) {
