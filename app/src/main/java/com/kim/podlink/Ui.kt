@@ -499,6 +499,27 @@ private fun SettingsCard(
                 }
             }
             Spacer(Modifier.height(14.dp))
+            run {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val prefs = ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+                var chime by remember { mutableStateOf(prefs.getBoolean(Chime.KEY_ENABLED, true)) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("귀에 끼면 효과음", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("아이폰처럼 에어팟을 끼면 '띠링' 소리 (직접 연결됐을 때 작동)", color = TextSub, fontSize = 13.sp)
+                    }
+                    Switch(
+                        checked = chime,
+                        onCheckedChange = {
+                            chime = it
+                            prefs.edit().putBoolean(Chime.KEY_ENABLED, it).apply()
+                            if (it) Chime.play()
+                        },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Green),
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("왼쪽/오른쪽 바꾸기", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)

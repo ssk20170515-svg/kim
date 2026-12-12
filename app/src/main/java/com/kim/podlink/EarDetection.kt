@@ -50,6 +50,8 @@ object EarDetection {
         val inEar = (if (primary == IN_EAR) 1 else 0) + (if (secondary == IN_EAR) 1 else 0)
         val prev = lastInEar
         lastInEar = inEar
+        // 귀에 끼면 '띠링' (귀 감지 스위치와 상관없이)
+        if (prev >= 0 && inEar > prev && Chime.enabled(context)) Chime.play()
         if (prev < 0 || !enabled(context)) return
         val am = context.getSystemService(AudioManager::class.java) ?: return
         val now = SystemClock.elapsedRealtime()
@@ -174,14 +176,14 @@ object EarDetection {
     }
 
     /** 지금 무언가 재생 중인지 (음악 스트림 + 실제로 재생 중인 앱 목록) */
-    fun isPlaying(am: AudioManager): Boolean = am.isMusicActive || try {
+    fun isPlaying(am: AudioManager): Boolean = SystemClock.elapsedRealtime() >= Chime.busyUntil && (am.isMusicActive || try {
         am.activePlaybackConfigurations.any {
             val u = it.audioAttributes.usage
             u == AudioAttributes.USAGE_MEDIA || u == AudioAttributes.USAGE_GAME || u == AudioAttributes.USAGE_UNKNOWN
         }
     } catch (_: Exception) {
         false
-    }
+    })
 
     private fun sendKey(am: AudioManager, code: Int) {
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
