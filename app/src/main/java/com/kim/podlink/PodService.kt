@@ -83,7 +83,7 @@ class PodService : Service() {
             val gone = removedDevices.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && connectedPods.remove(it.id) }
             if (gone.isEmpty()) return
             OneEarRouter.onDisconnected(this@PodService)
-            EarDetection.fullReset()
+            EarDetection.fullReset(this@PodService)
             LocationStore.record(this@PodService, LocationStore.REASON_DISCONNECTED)
             if (getSharedPreferences("settings", MODE_PRIVATE).getBoolean("left_behind_alert", false)) {
                 showLeftBehindAlert(gone.first().productName?.toString() ?: "AirPods")
@@ -111,6 +111,7 @@ class PodService : Service() {
         LocationStore.init(this)
         // 앱이 갑자기 꺼졌다 켜졌으면 한쪽 귀 모드로 바꿔둔 소리 설정을 원래대로
         OneEarRouter.restore(this)
+        EarDetection.unmute(this)
         AapClient.startAuto(this)
         getSystemService(AudioManager::class.java)?.let { am ->
             // 이미 연결된 기기는 "추가" 이벤트가 먼저 한 번 온다
@@ -250,6 +251,7 @@ class PodService : Service() {
         restartHandler.removeCallbacks(delayedRestart)
         AapClient.stop()
         OneEarRouter.restore(this)
+        EarDetection.unmute(this)
         getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(audioCallback)
         scope.cancel()
         scanner.stop()

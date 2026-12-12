@@ -32,6 +32,8 @@ object EarDetection {
     private var pausedByUs = false
     private var countAtPause = 0
     private var focus: AudioFocusRequest? = null
+    private var countAtMute = 0
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
     /** 서비스가 1초마다 기록: 최근에 음악이 재생 중이었는지 (에어팟이 스스로 먼저 멈추는 경우 대비) */
     @Volatile var lastMusicActiveAt = 0L
@@ -64,18 +66,24 @@ object EarDetection {
                     if (!pausedByUs) countAtPause = prev
                     pausedByUs = true
                     log(if (inEar == 0) "양쪽 다 빼서 멈춤" else "한쪽 빼서 멈춤")
+                    // 인스타그램처럼 멈춤 신호를 무시하는 앱: 잠시 뒤에도 재생 중이면 소리를 끈다
+                    val app = context.applicationContext
+                    handler.postDelayed({ muteIfStillPlaying(app, prev) }, 900)
                 } else {
                     log("뺐음 · 일시정지 보냄")
                 }
             }
             // 다시 꼈음 → 뺐던 만큼 다시 끼면 재생
             inEar > prev && pausedByUs && inEar >= countAtPause -> {
+                unmute(context)
                 releaseFocus(am)
                 sendKey(am, KeyEvent.KEYCODE_MEDIA_PLAY)
                 pausedByUs = false
                 log("다시 껴서 재생")
             }
         }
+        // 멈추지 않는 앱 때문에 소리를 꺼 뒀으면, 뺐던 만큼 다시 끼면 켠다
+        if (inEar > prev && inEar >= countAtMute) unmute(context)
         // 둘 다 케이스에 넣었으면 다시 재생하지 않음
         if (primary == 2 && secondary == 2 && pausedByUs) {
             pausedByUs = false
@@ -92,10 +100,41 @@ object EarDetection {
 
     /** 에어팟 블루투스 연결 자체가 끊겼을 때 */
     @Synchronized
-    fun fullReset() {
+    fun fullReset(context: Context) {
         lastInEar = -1
         pausedByUs = false
+        // 휴대폰 스피커가 꺼진 채로 남지 않게
+        unmute(context)
     }
+
+    @Synchronized
+    private fun muteIfStillPlaying(context: Context, countBefore: Int) {
+        if (!pausedByUs) return
+        val am = context.getSystemService(AudioManager::class.java) ?: return
+        if (!isPlaying(am) || am.isStreamMute(AudioManager.STREAM_MUSIC)) return
+        try {
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+            countAtMute = countBefore
+            context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean(KEY_MUTED, true).apply()
+            log("안 멈추는 앱이라 소리를 껐어요 (다시 끼거나 볼륨을 올리면 들려요)")
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 우리가 꺼 둔 소리 다시 켜기 (앱이 꺼졌다 켜져도 서비스 시작 때 불러서 안전하게) */
+    @Synchronized
+    fun unmute(context: Context) {
+        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_MUTED, false)) return
+        prefs.edit().putBoolean(KEY_MUTED, false).apply()
+        try {
+            context.getSystemService(AudioManager::class.java)
+                ?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+        } catch (_: Exception) {
+        }
+    }
+
+    private const val KEY_MUTED = "ear_muted"
 
     private fun log(text: String) {
         _lastAction.value = SimpleDateFormat("a h:mm:ss", Locale.KOREA).format(Date()) + " " + text
