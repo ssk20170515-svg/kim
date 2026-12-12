@@ -63,16 +63,16 @@ object EarDetection {
                 val wasPlaying = isPlaying(am) || now - lastMusicActiveAt < 10_000
                 // 재생 중인지 확실하지 않아도 일시정지는 일단 보낸다 (멈춰 있으면 아무 일 없음)
                 sendKey(am, KeyEvent.KEYCODE_MEDIA_PAUSE)
+                // 인스타그램처럼 멈춤 신호를 무시하는 앱: 잠시 뒤에도 재생 중이면 소리를 줄인다
+                val app = context.applicationContext
+                muteWanted = true
+                handler.postDelayed({ muteIfStillPlaying(app, prev) }, 900)
+                handler.postDelayed({ muteIfStillPlaying(app, prev) }, 2_500)
                 if (wasPlaying) {
                     holdFocus(am)
                     if (!pausedByUs) countAtPause = prev
                     pausedByUs = true
                     log(if (inEar == 0) "양쪽 다 빼서 멈춤" else "한쪽 빼서 멈춤")
-                    // 인스타그램처럼 멈춤 신호를 무시하는 앱: 잠시 뒤에도 재생 중이면 소리를 끈다
-                    val app = context.applicationContext
-                    muteWanted = true
-                    handler.postDelayed({ muteIfStillPlaying(app, prev) }, 900)
-                    handler.postDelayed({ muteIfStillPlaying(app, prev) }, 2_500)
                 } else {
                     log("뺐음 · 일시정지 보냄")
                 }
