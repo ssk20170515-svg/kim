@@ -224,8 +224,8 @@ fun PodLinkScreen(
         DiagCard(diag, batteryDiag, state, now)
 
         Text(
-            "팁: 케이스를 열고 휴대폰 가까이 두면 배터리가 바로 떠요. 귀에 끼고 있을 때도 몇 초마다 갱신돼요. " +
-                "배터리는 에어팟이 알려주는 10% 단위예요.",
+            "팁: 케이스는 닫아 둬도 돼요. 에어팟을 귀에 끼고 블루투스로 연결돼 있으면 배터리·귀 감지가 작동해요. " +
+                "케이스 배터리는 유닛을 케이스에 넣었을 때 갱신돼요.",
             color = TextSub, fontSize = 12.sp, lineHeight = 17.sp,
         )
         Spacer(Modifier.height(8.dp))

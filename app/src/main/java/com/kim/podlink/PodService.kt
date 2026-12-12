@@ -263,7 +263,7 @@ class PodService : Service() {
 
     private fun currentText(): String {
         val s = PodRepository.state.value.status
-            ?: return "에어팟 신호를 찾는 중… 케이스를 열어 보세요"
+            ?: return "에어팟 연결을 기다리는 중… 귀에 끼면 연결돼요"
         val age = SystemClock.elapsedRealtime() - s.timestampMs
         if (age > 60_000) return "에어팟 신호가 없어요"
         fun fmt(v: Int?, charging: Boolean) = (v?.let { "$it%" } ?: "--") + if (charging) "⚡" else ""

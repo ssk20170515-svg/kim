@@ -142,7 +142,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:gravity="center"
-        android:text="케이스를 열면 배터리가 표시돼요"
+        android:text="에어팟을 연결하면 배터리가 표시돼요"
         android:textColor="#8B949E"
         android:textSize="11sp"
         android:visibility="gone" />
