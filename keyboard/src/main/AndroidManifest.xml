@@ -3,6 +3,8 @@
 
     <!-- 맞춤법 검사·번역 서버에 글을 보낼 때만 사용 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 배터리 절전에서 빼 달라고 물을 때 (빼 두면 폰이 앱을 덜 멈춤) -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:allowBackup="false"

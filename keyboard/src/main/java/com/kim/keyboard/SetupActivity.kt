@@ -24,6 +24,7 @@ class SetupActivity : Activity() {
     private lateinit var overlayStatus: TextView
     private lateinit var statusBig: TextView
     private lateinit var offBox: LinearLayout
+    private lateinit var batteryBtn: TextView
     private lateinit var freeBtn: TextView
     private lateinit var geminiBtn: TextView
     private lateinit var geminiBox: LinearLayout
@@ -88,6 +89,9 @@ class SetupActivity : Activity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         })
         c1.addView(offBox)
+        // 폰이 배터리 아끼려고 앱을 끄면 접근성도 같이 멈춤 → 절전에서 빼 두면 덜 꺼짐
+        batteryBtn = button("자꾸 꺼지면: 배터리 절전에서 빼기", Ui.func) { askBatteryExempt() }
+        c1.addView(batteryBtn)
         c1.addView(button("써 보기", Ui.func) {
             startActivity(Intent(this, TryActivity::class.java))
         })
@@ -375,15 +379,39 @@ class SetupActivity : Activity() {
         rejectStatus.text = if (rej.isEmpty()) "기억한 내 말투: 아직 없어요"
         else "기억한 내 말투 ${rej.size}개: " + rej.takeLast(8).reversed().joinToString(", ") { it.first } + if (rej.size > 8) " …" else ""
         val a11y = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-        val on = a11y.contains("$packageName/")
+        val enabled = a11y.contains("$packageName/")
+        // 설정에는 켜져 있는데 실제로는 멈춘 경우 (앱이 한 번 죽으면 안드로이드가 '작동 안 함'으로 둠)
+        val running = runCatching {
+            (getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager)
+                .getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                .any { it.resolveInfo?.serviceInfo?.packageName == packageName }
+        }.getOrDefault(true)
+        val on = enabled && running
         val diag = prefs.diag
         statusBig.setTextColor(if (on) Ui.green else Color.parseColor("#FF8A80"))
-        statusBig.text = if (on) "✓ 켜져 있어요" else "✕ 꺼져 있어요"
-        overlayStatus.text = (if (on) "아무 앱에서 삼성 키보드로 글을 써 보세요. 맨 윗줄에 쓰는 글과 고친 곳이 보여요." else "아래 버튼을 눌러 ‘맞춤키보드 버튼’을 켜 주세요. 켜야 삼성 키보드 위에 나와요.") +
-            "\n" + engineLabel() +
-            if (on && diag.isNotEmpty()) "\n최근 상태: $diag" else ""
+        statusBig.text = when {
+            on -> "✓ 켜져 있어요"
+            enabled -> "⚠ 켜져 있지만 멈춰 있어요"
+            else -> "✕ 꺼져 있어요"
+        }
+        overlayStatus.text = when {
+            on -> "아무 앱에서 삼성 키보드로 글을 써 보세요. 맨 윗줄에 쓰는 글과 고친 곳이 보여요."
+            enabled -> "폰이 앱을 멈췄어요. 아래 버튼 → ‘맞춤키보드 버튼’을 껐다가 다시 켜 주세요. 그리고 ‘배터리 절전에서 빼기’를 해 두면 덜 꺼져요."
+            else -> "아래 버튼을 눌러 ‘맞춤키보드 버튼’을 켜 주세요. 켜야 삼성 키보드 위에 나와요."
+        } + "\n" + engineLabel() +
+            if (enabled && diag.isNotEmpty()) "\n최근 상태: $diag" else ""
         offBox.visibility = if (on) View.GONE else View.VISIBLE
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        batteryBtn.visibility = if (pm.isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
 
+    }
+
+    /** 배터리 절전에서 빼 달라고 묻기 (안 되면 절전 설정 화면을 엶) */
+    private fun askBatteryExempt() {
+        val ask = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+        runCatching { startActivity(ask) }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
     }
 
     private fun setEngine(e: String) {

@@ -115,6 +115,11 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         super.onServiceConnected()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         prefs = Prefs(this)
+        // 오류가 나도 앱이 죽지 않게 (죽으면 안드로이드가 접근성을 '작동 안 함'으로 꺼 버림)
+        CrashGuard.install { t ->
+            android.util.Log.e(TAG, "guarded", t)
+            runCatching { note("오류(넘어감): ${t.javaClass.simpleName} ${t.message.orEmpty().take(60)}") }
+        }
         note("서비스 시작")
         assist = AssistController(this, this)
         live = LiveFixer(this, this) { renderStrip(it) }
@@ -141,7 +146,9 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         // 다른 앱(홈 화면, 최근 앱, 다른 채팅방 앱 등)으로 넘어가면 기다리지 않고 바로 숨김
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && imeTop >= 0) {
             val p = event.packageName?.toString()
-            if (p != null && appPkg != null && p != appPkg && p != packageName && p != imePkg && p != "com.android.systemui") {
+            if (p != null && appPkg != null && p != appPkg && p != packageName && p != imePkg &&
+                p != "com.android.systemui" && isAppSwitch(event)
+            ) {
                 hideNow()
             }
         }
@@ -176,6 +183,17 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         if (checkPending) return
         checkPending = true
         handler.postDelayed(check, 60)
+    }
+
+    /** 정말 다른 앱 화면으로 넘어갔는지 (알림·토스트·작은 팝업·자동완성 창 같은 건 아님) */
+    private fun isAppSwitch(e: AccessibilityEvent): Boolean {
+        val cls = e.className?.toString().orEmpty()
+        if (listOf("Toast", "Dialog", "Popup", "Menu", "Tooltip", "Snackbar", "Autofill").any { cls.contains(it, ignoreCase = true) }) return false
+        val win = runCatching { windows }.getOrNull()?.firstOrNull { it.id == e.windowId } ?: return true
+        if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) return false
+        val r = Rect()
+        win.getBoundsInScreen(r)
+        return r.height() >= resources.displayMetrics.heightPixels * 2 / 3
     }
 
     /** 다른 앱으로 넘어갈 때 줄·버튼을 바로 지움 (키보드가 아직 있으면 확인할 때 다시 나옴) */
@@ -222,8 +240,10 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     }
 
     private fun refresh() {
+        // 키보드 창이 여러 개일 수 있음 (글자 미리보기 팝업 등) → 가장 큰 것이 진짜 키보드
         val ime = runCatching { windows }.getOrNull()
-            ?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            ?.filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            ?.maxByOrNull { w -> Rect().also { w.getBoundsInScreen(it) }.let { it.width().toLong() * it.height() } }
         // 입력칸을 찾았는지와 상관없이, 키보드가 보이면 버튼을 띄운다 (앱마다 입력칸 구조가 달라서)
         if (ime == null) {
             imeTop = -1
@@ -234,7 +254,8 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         ime.getBoundsInScreen(r)
         if (r.height() < dp(80)) { note("키보드 창이 너무 작음 ${r.height()}px"); imeTop = -1; removeAll(); return }
         val changed = r.top != imeTop
-        if (r != seenRect) { seenRect.set(r); seenAt = android.os.SystemClock.uptimeMillis() }
+        if (r.top != seenRect.top || r.left != seenRect.left || r.width() != seenRect.width()) seenAt = android.os.SystemClock.uptimeMillis()
+        seenRect.set(r)
         if (imeTop < 0) {
             readImePkg() // 키보드가 새로 올라옴 → 키보드 앱이 바뀌었을 수도
             // 실시간 맞춤법을 쓰면 미리 구글에 연결해 둠 → 첫 검사가 빨라짐
@@ -251,7 +272,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
                 if (changed && typed.isEmpty()) updateTyped()
                 // 글을 쓸 때만 줄을 띄움. 안 쓸 때는 아무것도 안 띄워서 삼성 도구 줄을 그대로 둠
                 removeIcon()
-                if (lineWanted()) showLine(ime, r) else removeLine()
+                if (lineWanted()) showLine(ime, r) else removeLineSoon()
             }
             Prefs.STYLE_ICON -> { removeBubble(); removeBar(); removeLine(); showIcon(ime, r) }
             Prefs.STYLE_BAR -> { removeBubble(); removeIcon(); removeLine(); showBar(changed) }
@@ -555,7 +576,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         // 글을 다 지우거나 보내면 접어 둔 줄을 다음 글부터 다시 보여 줌
         if (typed.isBlank()) lineHidden = false
         if (before.isBlank() != typed.isBlank() || (line == null && lineWanted())) {
-            if (lineWanted()) showLine(ime, imeRect) else removeLine()
+            if (lineWanted()) { handler.removeCallbacks(blankLineTask); showLine(ime, imeRect) } else removeLineSoon()
         } else renderLine()
     }
 
@@ -564,8 +585,9 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
         if (e.isPassword) return ""
         val before = e.beforeText
         val newLen = if (before != null) before.length - e.removedCount + e.addedCount else -1
-        if (newLen == 0) return "" // 비면 안내 문구(힌트)가 오기도 해서
         val t = e.text?.joinToString("") ?: return null
+        // 비었다는데 글이 같이 오면: 안내 문구(힌트)일 수도, 잘못 온 알림일 수도 → 앱에 다시 물어봄
+        if (newLen == 0) return if (t.isEmpty()) "" else null
         if (newLen > 0 && t.length != newLen) return null
         return t
     }
@@ -579,8 +601,12 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     private fun showLine(ime: AccessibilityWindowInfo, imeRect: Rect) {
         // 키보드가 올라오거나 내려가는 중(움직이는 중)이면 따라다니지 않고 잠깐 숨김 → 멈추면 그 자리에 고정
         val still = android.os.SystemClock.uptimeMillis() - seenAt
-        if (imeRect != seenRect || still < SETTLE_MS) {
-            if (linePlacedFor != imeRect) line?.visibility = View.INVISIBLE
+        val placed = linePlacedFor
+        // 이미 놓인 자리 그대로면 (키보드 아래쪽만 바뀐 것 등) 숨기지 않음
+        val samePlace = placed != null && abs(placed.top - imeRect.top) <= dp(8) &&
+            placed.left == imeRect.left && placed.width() == imeRect.width()
+        if (!samePlace && still < SETTLE_MS) {
+            line?.visibility = View.INVISIBLE
             settleWait = (SETTLE_MS - still).coerceIn(30L, SETTLE_MS)
             if (!checkPending) { checkPending = true; handler.removeCallbacks(check); handler.postDelayed(check, settleWait) }
             return
@@ -746,6 +772,14 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     }
 
     private var lastLineKey = ""
+
+    /** 글이 잠깐 비어 보여도(글자 조합 중 등) 바로 지우지 않고 조금 기다렸다가 정말 비었을 때만 */
+    private val blankLineTask = Runnable { if (!lineWanted()) removeLine() }
+    private fun removeLineSoon() {
+        if (line == null) return
+        handler.removeCallbacks(blankLineTask)
+        handler.postDelayed(blankLineTask, 350)
+    }
 
     private fun removeLine() {
         lastLineKey = ""
