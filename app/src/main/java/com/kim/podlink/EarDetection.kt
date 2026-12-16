@@ -45,10 +45,31 @@ object EarDetection {
     fun enabled(context: Context) =
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
 
+    /** 진단용: 최근 기록 몇 줄 (착용 변화 + 앱이 한 동작) */
+    private val _history = MutableStateFlow<List<String>>(emptyList())
+    val history: StateFlow<List<String>> = _history
+
+    private fun note(line: String) {
+        _history.value = (_history.value + line).takeLast(5)
+    }
+
+    private var lastRaw: Pair<Int, Int>? = null
+
     @Synchronized
     fun onEarState(context: Context, primary: Int, secondary: Int) {
         val inEar = (if (primary == IN_EAR) 1 else 0) + (if (secondary == IN_EAR) 1 else 0)
         val prev = lastInEar
+        if (lastRaw != (primary to secondary)) {
+            fun t(v: Int) = when (v) { 0 -> "귀"; 1 -> "밖"; 2 -> "케이스"; else -> "?$v" }
+            val am0 = context.getSystemService(AudioManager::class.java)
+            val playing = am0?.let { isPlaying(it) } == true
+            note(
+                SimpleDateFormat("a h:mm:ss", Locale.KOREA).format(Date()) +
+                    " 착용 ${t(primary)}/${t(secondary)} (귀 ${prev}→${inEar}, 재생 ${if (playing) "중" else "아님"}" +
+                    (if (!enabled(context)) ", 귀감지 꺼짐" else "") + ")",
+            )
+            lastRaw = primary to secondary
+        }
         lastInEar = inEar
         // 귀에 끼면 '띠링' (귀 감지 스위치와 상관없이)
         if (prev >= 0 && inEar > prev && Chime.enabled(context)) Chime.play()
@@ -161,7 +182,9 @@ object EarDetection {
     private const val KEY_MUTED = "ear_muted"
 
     private fun log(text: String) {
-        _lastAction.value = SimpleDateFormat("a h:mm:ss", Locale.KOREA).format(Date()) + " " + text
+        val line = SimpleDateFormat("a h:mm:ss", Locale.KOREA).format(Date()) + " " + text
+        _lastAction.value = line
+        note(line)
     }
 
     /** 오디오 포커스를 잠깐 가져와서 음악 앱이 스스로 멈추게 한다 */
