@@ -112,7 +112,7 @@ class SetupActivity : Activity() {
 
         // ---------- 실시간 맞춤법 ----------
         val c0 = card("실시간 맞춤법")
-        c0.addView(text("글을 쓰다가 잠깐 멈추면 알아서 검사해요. 키보드 맨 윗줄에 고칠 곳이 [틀린 말 → 고친 말] 버튼으로 하나씩 나와요.", 14f, Ui.sub).pad(bottom = 10))
+        c0.addView(text("글을 쓰다가 잠깐 멈추면 알아서 검사해요. 키보드 맨 윗줄에 고친 문장이 나오고(바뀐 곳은 초록 밑줄), 한 번 누르면 다 고쳐져요.", 14f, Ui.sub).pad(bottom = 10))
         val liveRow = LinearLayout(this)
         liveOnBtn = button("켜기", Ui.func) { setLive(true, prefs.autoApply) }
         liveOffBtn = button("끄기", Ui.func) { setLive(false, prefs.autoApply) }
@@ -126,9 +126,8 @@ class SetupActivity : Activity() {
         autoRow.addView(autoBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         c0.addView(autoRow)
         c0.addView(text(
-            "눌러서 고치기: 고칠 곳 버튼을 누른 것만 바뀌어요. 바꾼 걸 다시 누르면 되돌려요. [모두] 는 한 번에 다, ✕ 는 나머지 무시.\n" +
-                "바로 고치기: 멈추면 자동으로 다 바뀜 (되돌리기 가능)\n" +
-                "· 되돌리거나 ✕ 로 무시한 표현은 내 말투로 기억해서 다음부터 안 고쳐요.",
+            "눌러서 고치기: 고친 문장이나 [다 고치기] 를 한 번 누르면 전부 바뀌어요. ✕ 는 이번엔 무시.\n" +
+                "바로 고치기: 멈추면 자동으로 다 바뀜 (되돌리기 가능)",
             12f, Ui.sub
         ))
         rejectStatus = text("", 12f, Ui.sub).pad(top = 6)
