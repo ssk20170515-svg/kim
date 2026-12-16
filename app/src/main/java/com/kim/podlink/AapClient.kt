@@ -43,6 +43,32 @@ object AapClient {
     val noiseMode: StateFlow<Int?> = _noiseMode
 
     /** 소음 제어 모드 바꾸기 */
+    /** 사용자가 화면에서 고른 소음 제어 모드: 기억해 두고, 귀에 다시 끼면 그 모드로 되돌린다 */
+    fun chooseNoiseMode(context: Context, mode: Int) {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putInt(KEY_NOISE_MODE, mode).apply()
+        setNoiseMode(mode)
+    }
+
+    private const val KEY_NOISE_MODE = "noise_mode"
+    private var earCount = -1
+
+    /** 귀에 낀 개수가 늘면(새로 끼면) 기억해 둔 모드로 맞춘다. 에어팟이 '끔'으로 돌아가 버리는 문제 대응 */
+    private fun restoreNoiseModeOnInsert(context: Context, primary: Int, secondary: Int) {
+        val count = (if (primary == 0) 1 else 0) + (if (secondary == 0) 1 else 0)
+        val before = earCount
+        earCount = count
+        if (before < 0 || count <= before) return
+        val want = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt(KEY_NOISE_MODE, -1)
+        if (want < 1) return
+        Thread {
+            // 에어팟이 끼자마자 스스로 모드를 바꾸므로 조금 기다렸다가, 한 번 더 확인
+            for (delay in listOf(1_200L, 2_500L)) {
+                SystemClock.sleep(delay)
+                if (_noiseMode.value != want) setNoiseMode(want)
+            }
+        }.start()
+    }
+
     fun setNoiseMode(mode: Int) {
         val s = socket ?: return
         Thread {
@@ -251,6 +277,7 @@ object AapClient {
                 }
                 try {
                     EarDetection.onEarState(it, p.u(6), p.u(7))
+                    restoreNoiseModeOnInsert(it, p.u(6), p.u(7))
                 } catch (_: Throwable) {
                 }
             }

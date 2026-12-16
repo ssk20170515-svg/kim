@@ -782,11 +782,12 @@ private fun FindMyCard(
 @Composable
 private fun NoiseControlCard() {
     val mode by AapClient.noiseMode.collectAsState()
+    val ctx = LocalContext.current
     Card(Modifier.fillMaxWidth()) {
         Column {
             Text("소음 제어", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
-            Text("노이즈 캔슬링을 지원하는 에어팟에서만 작동해요.", color = TextSub, fontSize = 13.sp)
+            Text("노이즈 캔슬링을 지원하는 에어팟에서만 작동해요. 고른 모드는 기억했다가 귀에 다시 끼면 되돌려요.", color = TextSub, fontSize = 13.sp)
             Spacer(Modifier.height(12.dp))
             val modes = listOf(1 to "끔", 2 to "노이즈\n캔슬링", 3 to "주변음\n허용", 4 to "적응형")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -798,7 +799,7 @@ private fun NoiseControlCard() {
                             .height(60.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (selected) Blue else Track)
-                            .clickable { AapClient.setNoiseMode(m) },
+                            .clickable { AapClient.chooseNoiseMode(ctx, m) },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
