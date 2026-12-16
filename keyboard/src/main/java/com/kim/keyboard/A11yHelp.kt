@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.provider.Settings
 
 /** 접근성(맞춤키보드 버튼)이 꺼지는 걸 막고, 꺼졌을 때 바로 다시 켜게 돕는 것들 */
@@ -15,14 +14,12 @@ object A11yHelp {
     private const val CHANNEL = "a11y_off"
     private const val NOTICE_ID = 7
 
-    /** 이 앱의 접근성 설정 화면 (바로 '사용 중' 스위치가 있는 곳). 안 되는 폰이면 접근성 첫 화면 */
+    /** 접근성 설정 화면 (맞춤키보드 항목을 반짝여서 찾기 쉽게; 지원하는 폰에서만) */
     fun settingsIntent(c: Context): Intent {
-        if (Build.VERSION.SDK_INT >= 30) {
-            val detail = Intent(Settings.ACTION_ACCESSIBILITY_DETAILS_SETTINGS)
-                .putExtra(Intent.EXTRA_COMPONENT_NAME, ComponentName(c, OverlayService::class.java).flattenToString())
-            if (detail.resolveActivity(c.packageManager) != null) return detail // 매니페스트 <queries> 로 보임
-        }
+        val key = ComponentName(c, OverlayService::class.java).flattenToString()
         return Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            .putExtra(":settings:fragment_args_key", key)
+            .putExtra(":settings:show_fragment_args", android.os.Bundle().apply { putString(":settings:fragment_args_key", key) })
     }
 
     /**

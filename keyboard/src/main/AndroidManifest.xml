@@ -8,13 +8,6 @@
     <!-- 맞춤키보드가 꺼졌을 때 '다시 켜기' 알림 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- 이 앱의 접근성 설정 화면을 바로 열 수 있는지 확인하려고 -->
-    <queries>
-        <intent>
-            <action android:name="android.settings.ACCESSIBILITY_DETAILS_SETTINGS" />
-        </intent>
-    </queries>
-
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
