@@ -125,6 +125,16 @@ class Prefs(context: Context) {
         get() = sp.getInt("bubble_dy", -1)
         set(v) = sp.edit().putInt("bubble_dy", v).apply()
 
+    /** 접근성이 저절로 꺼진 횟수 (설정 화면 안내용) */
+    var offCount: Int
+        get() = sp.getInt("off_count", 0)
+        set(v) = sp.edit().putInt("off_count", v).apply()
+
+    /** 알림 권한을 한 번 물어봤는지 */
+    var askedNotify: Boolean
+        get() = sp.getBoolean("asked_notify", false)
+        set(v) = sp.edit().putBoolean("asked_notify", v).apply()
+
     /** 삼성 도구 줄 자리 (키보드 너비마다: 키보드 위쪽에서 가운데까지 거리, 아이콘 크기). 다음에 키보드를 열면 바로 그 자리에 */
     fun toolbarGeo(imeWidth: Int): Pair<Int, Int>? =
         sp.getString("tb_geo_$imeWidth", null)?.split(',')?.takeIf { it.size == 2 }

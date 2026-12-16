@@ -25,6 +25,8 @@ class SetupActivity : Activity() {
     private lateinit var statusBig: TextView
     private lateinit var offBox: LinearLayout
     private lateinit var batteryBtn: TextView
+    private lateinit var shortcutBox: LinearLayout
+    private lateinit var shortcutText: TextView
     private lateinit var freeBtn: TextView
     private lateinit var geminiBtn: TextView
     private lateinit var geminiBox: LinearLayout
@@ -60,6 +62,13 @@ class SetupActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        // 맞춤키보드가 꺼지면 알림으로 알려 주려고 (안드로이드 13부터는 물어봐야 함) — 한 번만
+        if (Build.VERSION.SDK_INT >= 33 && !prefs.askedNotify &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            prefs.askedNotify = true
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(32))
@@ -75,9 +84,7 @@ class SetupActivity : Activity() {
         c1.addView(overlayStatus)
         // 꺼져 있을 때만 보이는 켜는 방법
         offBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        offBox.addView(button("켜러 가기 (접근성 설정)") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        })
+        offBox.addView(button("켜러 가기 (접근성 설정)") { openA11y() })
         offBox.addView(text(
             "설정 → 접근성 → 설치된 앱 → ‘맞춤키보드 버튼’ → 켜기\n\n" +
                 "⚠ 회색으로 막혀 있거나 ‘앱의 액세스가 거부됨’이 뜨면:\n" +
@@ -89,6 +96,12 @@ class SetupActivity : Activity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         })
         c1.addView(offBox)
+        // 접근성 '바로가기'가 켜져 있으면 제스처 한 번에 꺼짐 → 끄라고 안내
+        shortcutBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        shortcutText = text("", 13f, Color.parseColor("#FFD180")).pad(bottom = 6)
+        shortcutBox.addView(shortcutText)
+        shortcutBox.addView(button("바로가기 끄러 가기") { openA11y() })
+        c1.addView(shortcutBox)
         // 폰이 배터리 아끼려고 앱을 끄면 접근성도 같이 멈춤 → 절전에서 빼 두면 덜 꺼짐
         batteryBtn = button("자꾸 꺼지면: 배터리 절전에서 빼기", Ui.func) { askBatteryExempt() }
         c1.addView(batteryBtn)
@@ -401,9 +414,24 @@ class SetupActivity : Activity() {
         } + "\n" + engineLabel() +
             if (enabled && diag.isNotEmpty()) "\n최근 상태: $diag" else ""
         offBox.visibility = if (on) View.GONE else View.VISIBLE
+        val sc = A11yHelp.shortcutOn(this)
+        val offs = prefs.offCount
+        shortcutText.text = when {
+            sc == true -> "⚠ 접근성 ‘바로가기’가 켜져 있어요. 키보드를 치다가 두 손가락이 화면 아래에서 위로 쓸리면 그 제스처 때문에 맞춤키보드가 꺼져요.\n아래 버튼 → ‘맞춤키보드 버튼 바로가기’ 스위치를 꺼 주세요. (‘사용 중’은 켜 둔 채로)"
+            sc == null && offs > 0 -> "⚠ 지금까지 ${offs}번 꺼졌어요. 접근성 설정의 ‘맞춤키보드 버튼 바로가기’ 스위치가 켜져 있으면 꺼 주세요. (‘사용 중’은 켜 둔 채로)"
+            else -> ""
+        }
+        shortcutBox.visibility = if (shortcutText.text.isNotEmpty()) View.VISIBLE else View.GONE
         val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
         batteryBtn.visibility = if (pm.isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
 
+    }
+
+    /** 이 앱의 접근성 설정 화면으로 (안 되면 접근성 첫 화면) */
+    private fun openA11y() {
+        runCatching { startActivity(A11yHelp.settingsIntent(this)) }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }
     }
 
     /** 배터리 절전에서 빼 달라고 묻기 (안 되면 절전 설정 화면을 엶) */

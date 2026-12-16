@@ -121,6 +121,7 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
             runCatching { note("오류(넘어감): ${t.javaClass.simpleName} ${t.message.orEmpty().take(60)}") }
         }
         note("서비스 시작")
+        A11yHelp.cancelNotice(this)
         assist = AssistController(this, this)
         live = LiveFixer(this, this) { renderStrip(it) }
         readImePkg()
@@ -206,6 +207,17 @@ class OverlayService : AccessibilityService(), AssistController.Target, LiveFixe
     }
 
     override fun onInterrupt() {}
+
+    /** 접근성이 꺼질 때 (바로가기 제스처를 실수로 했을 때 등): 다시 켜는 알림 */
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        runCatching {
+            if (!A11yHelp.enabledInSettings(this)) {
+                prefs.offCount = prefs.offCount + 1
+                A11yHelp.notifyOff(this)
+            }
+        }
+        return super.onUnbind(intent)
+    }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
